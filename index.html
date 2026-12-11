@@ -110,6 +110,9 @@ dialog::backdrop{background:#000a}
 .toast button{border:0;background:none;color:var(--yellow);font-weight:700;min-height:36px}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 .empty{color:var(--mute);font-size:14px;padding:6px 0}
+.hello{flex-basis:100%;font-size:15px;font-weight:700;opacity:.95}
+.hello button{all:unset;cursor:pointer;text-decoration:underline}
+.who{display:block;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -118,6 +121,7 @@ dialog::backdrop{background:#000a}
  <div class="mnav"><button class="ic" id="prev" aria-label="上個月">‹</button><h1 id="mt">—</h1><button class="ic" id="next" aria-label="下個月">›</button></div>
  <button class="pill" id="todayBtn">今天</button>
  <button class="ic" id="setBtn" aria-label="設定">⚙</button>
+ <div class="hello" id="hello"></div>
 </div></header>
 
 <main class="wrap">
@@ -160,7 +164,7 @@ dialog::backdrop{background:#000a}
  <p class="hint">設定後，點日期會從當天勤務表找出你的時段。番號只存在這支手機。</p>
  <label for="code" style="display:block;margin-top:12px"><b>分隊通關碼</b></label>
  <div class="row"><input id="code" type="password" autocomplete="off" placeholder="向分隊取得" style="flex:3 1 160px"><button class="btn" id="codeBtn" style="flex:1 1 80px">確定</button></div>
- <p class="hint">有通關碼才讀得到每日勤務表（只有番號，沒有姓名）。</p>
+ <p class="hint">有通關碼才讀得到每日勤務表和隊員姓名。</p>
  <h3>資料存在哪裡</h3>
  <p class="hint" style="margin-top:0">你標記的內容只存在這支手機的瀏覽器裡，不會上傳，也看不到別人的。換手機或清除瀏覽器資料前，先備份。</p>
  <div class="row" style="margin-top:8px"><button class="btn" id="expBtn">複製備份碼</button><button class="btn" id="impBtn">貼上備份碼還原</button></div>
@@ -201,9 +205,13 @@ function apply(k,b){const d={...get(k)};
  put(k,d)}
 
 /* ---------- 當日勤務表 ---------- */
-/* 正式上線時：把 DUTY_URL 設成分隊勤務表的資料網址（只含番號，不含姓名）。沒設定時用範例資料。 */
+/* 正式上線時：把 DUTY_URL 設成分隊勤務表的資料網址（番號與姓名，要通關碼）。沒設定時用範例資料。 */
 const DUTY_URL='https://script.google.com/macros/s/AKfycby66uW05Z33dVYhMjA7i5uymohr-__3FXpn07B5Sv-N2YN9P1U-5JzR1Dpyv61ZTk9ozA/exec';
-let duty={},dutyIsSample=!DUTY_URL;
+let duty={},names={},dutyIsSample=!DUTY_URL;
+/* 番號→姓名（從勤務表讀到才有） */
+const nameOf=n=>names[n]||'';
+const who=n=>nameOf(n)?`${p2(n)} ${nameOf(n)}`:String(n);
+const meLabel=n=>`${n} 番${nameOf(n)?' '+nameOf(n):''}`;
 const SLOTS=['8~9','9~10','10~11','11~12','12~13','13~14','14~15','15~16','16~17','17~18','18~19','19~20','20~21','21~22','22~6','6~8'];
 const COLS=['值班','緊急救護','二備救護','外出勤務','備勤','休息'];
 function rng(seed){return()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}}
@@ -230,14 +238,14 @@ async function getDuty(url){const ctl=new AbortController();const tm=setTimeout(
  try{const r=await fetch(url,{credentials:'omit',cache:'no-store',redirect:'follow',signal:ctl.signal});clearTimeout(tm);
   const t=await r.text();try{return JSON.parse(t)}catch(e){throw Error('format')}}
  catch(e){clearTimeout(tm);return jsonp(url)}}
-function useCache(){try{const c=JSON.parse(localStorage.getItem(KEY+'.duty')||'null');if(c&&c.days){duty=norm(c.days);return c.updated||''}}catch(e){}return null}
+function useCache(){try{const c=JSON.parse(localStorage.getItem(KEY+'.duty')||'null');if(c&&c.days){duty=norm(c.days);names=c.names||{};return c.updated||''}}catch(e){}return null}
 async function loadDuty(){
  if(!DUTY_URL)return;dutyIsSample=false;
  const cached=useCache();
  if(!mem.code){dutyState=cached!=null?'cached':'nocode';render();return}
  dutyState=cached!=null?'cached':'loading';render();
  try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
-  if(j&&j.ok&&j.days){duty=norm(j.days);dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days}))}catch(e){}}
+  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -267,6 +275,7 @@ let view=new Date();view.setDate(1);let sel=ymd(new Date()),brush=null,undo=null
 function render(){
  const y=view.getFullYear(),m=view.getMonth();
  $('#mt').textContent=`${y}年${m+1}月`;
+ $('#hello').innerHTML=mem.me?`您好，${esc(meLabel(mem.me))}`:'<button id="helloSet">還沒選番號，點這裡設定</button>';
  const first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),today=ymd(new Date());
  let h='';for(let i=0;i<first;i++)h+='<div class="d blank"></div>';
  const cnt={work:0,off:0,ems:0,watch:0};
@@ -295,18 +304,18 @@ function renderDay(){
  const msg={nocode:'先到右上角「⚙ 設定」輸入分隊通關碼，才看得到勤務表。',badcode:'分隊通關碼不對，請到「⚙ 設定」重新輸入。',loading:'勤務表讀取中…',error:'勤務表暫時讀不到，請確認網路後再開一次。'+(dutyErr?'（'+esc(dutyErr)+'）':'')}[dutyState];
  if(!tb)h+=`<p class="empty">${msg&&!Object.keys(duty).length?msg:'這天的勤務表還沒有放上來。沒有勤務表不代表休假。'}</p>`;
  else{
-  h+=`<div class="tabs"><button data-tab="mine" aria-pressed="${tab==='mine'}">我的時段</button><button data-tab="all" aria-pressed="${tab==='all'}">全分隊（番號）</button></div>`;
+  h+=`<div class="tabs"><button data-tab="mine" aria-pressed="${tab==='mine'}">我的時段</button><button data-tab="all" aria-pressed="${tab==='all'}">全分隊</button></div>`;
   if(tab==='mine'){
    if(!no)h+=`<p class="empty">先到右上角「⚙ 設定」選你的番號，就能看到你自己的時段。</p>`;
    else{const r=mine(tb,no);
-    if(r.leave.length)h+=`<p><b>${no} 番：${r.leave.map(esc).join('、')}</b></p>`;
-    if(r.out.length)h+=`<ul class="tl">${r.out.map(x=>`<li><time>${hh(x.from)}–${hh(x.to)}</time><span class="${isNight(x.from)&&x.c==='緊急救護'?'ems':isNight(x.from)&&x.c==='值班'?'watch':''}">${esc(x.c)}${x.mates.length?`<small style="color:var(--mute);font-weight:500">　搭 ${x.mates.join('、')} 番</small>`:''}</span></li>`).join('')}</ul>`;
-    if(!r.leave.length&&!r.out.length)h+=`<p class="empty">這天的勤務表沒有排 ${no} 番。</p>`;
+    if(r.leave.length)h+=`<p><b>${esc(meLabel(no))}：${r.leave.map(esc).join('、')}</b></p>`;
+    if(r.out.length)h+=`<ul class="tl">${r.out.map(x=>`<li><time>${hh(x.from)}–${hh(x.to)}</time><span class="${isNight(x.from)&&x.c==='緊急救護'?'ems':isNight(x.from)&&x.c==='值班'?'watch':''}">${esc(x.c)}${x.mates.length?`<small style="color:var(--mute);font-weight:500">　搭 ${x.mates.map(m=>esc(meLabel(m))).join('、')}</small>`:''}</span></li>`).join('')}</ul>`;
+    if(!r.leave.length&&!r.out.length)h+=`<p class="empty">這天的勤務表沒有排 ${esc(meLabel(no))}。</p>`;
     const sug=r.out.length?{s:'work',n:r.n}:r.leave.includes('輪休')||r.leave.includes('補休')?{s:'off',n:null}:null;
     if(sug&&(sug.s!==v.s||(sug.n||null)!==(v.n||null)))h+=`<button class="btn" id="fill" style="width:100%;margin-top:10px" data-fs="${sug.s}" data-fn="${sug.n||''}">照勤務表標記：${sug.s==='work'?'上班':'休假'}${sug.n?'＋'+NIGHT[sug.n]:''}</button>`;
    }
   }else{
-   h+=`<div class="scroll"><table><thead><tr><th>時段</th>${tb.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tb.slots.map(s=>`<tr><td>${esc(s.t)}</td>${tb.cols.map(c=>`<td>${(s.a[c]||[]).map(x=>x===no?`<span class="tag">${x}</span>`:x).join(',')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   h+=`<div class="scroll"><table><thead><tr><th>時段</th>${tb.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tb.slots.map(s=>`<tr><td>${esc(s.t)}</td>${tb.cols.map(c=>`<td>${(s.a[c]||[]).map(x=>x===no?`<span class="who"><span class="tag">${esc(who(x))}</span></span>`:`<span class="who">${esc(who(x))}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
    <p class="hint">${Object.entries(tb.leave||{}).filter(([,v])=>v.length).map(([l,v])=>`${esc(l)}：${v.join(',')}`).join('　')}</p>`;
   }
   if(!dutyIsSample)h+=`<p class="hint">${dutyState==='cached'?'沒連上網路，顯示上次讀到的勤務表。':dutyState==='badcode'?'通關碼不對，顯示上次讀到的勤務表。':'勤務表每次打開會自動更新。'}以分隊最新公告為準。</p>`;
@@ -345,11 +354,13 @@ document.addEventListener('keydown',e=>{if(e.target.matches('textarea,input,sele
 
 /* 設定 */
 const dlg=$('#setDlg');
-$('#myNo').innerHTML='<option value="">還沒選</option>'+Array.from({length:40},(_,i)=>`<option value="${i+1}">${i+1} 番</option>`).join('');
+function fillNo(){$('#myNo').innerHTML='<option value="">還沒選</option>'+Array.from({length:40},(_,i)=>`<option value="${i+1}">${esc(meLabel(i+1))}</option>`).join('')}
+fillNo();
 $('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
-$('#setBtn').addEventListener('click',()=>{$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
+$('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
+$('#setBtn').addEventListener('click',()=>{fillNo();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
 dlg.addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target===dlg)dlg.close()});
-$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();toast(mem.me?`已設定為 ${mem.me} 番`:'已取消番號')});
+$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
 $('#expBtn').addEventListener('click',async()=>{const code='ZSCAL1:'+btoa(unescape(encodeURIComponent(JSON.stringify({v:1,me:mem.me,days:mem.days}))));$('#bk').value=code;
  try{await navigator.clipboard.writeText(code);toast('備份碼已複製，可以貼到 LINE 記事本或備忘錄保存')}catch(e){$('#bk').select();toast('請手動複製下方的備份碼')}});
 $('#impBtn').addEventListener('click',()=>{const t=$('#bk').value.trim();

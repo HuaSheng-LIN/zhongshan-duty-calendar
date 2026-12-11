@@ -5,7 +5,7 @@
 ## 檔案
 - index.html：整個 app。`DUTY_URL` 填 Apps Script 網址；空白時顯示「範例資料」。
 - manifest.webmanifest、sw.js、icon-*.png：加到主畫面、離線開啟用。
-- apps-script/Code.gs：讀「勤務暨火警任務編組表」的「勤務表（YYYY-MM）」分頁，只回傳日期、時段、番號；要通關碼。
+- apps-script/Code.gs：讀「勤務暨火警任務編組表」的「勤務表（YYYY-MM）」分頁，回傳日期、時段、番號和番號對照的姓名；要通關碼才給，姓名不放在網站程式裡。
 
 ## 規則
 - 上班／休假二選一；夜救／值宿二選一，標了就算上班；標休假會清掉夜救／值宿。

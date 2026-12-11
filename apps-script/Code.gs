@@ -1,8 +1,9 @@
 /**
- * 中山分隊勤務月曆｜勤務表資料（只含番號）
+ * 中山分隊勤務月曆｜勤務表資料
  *
  * 讀「勤務暨火警任務編組表」的「勤務表（YYYY-MM）」分頁，
- * 只回傳日期、時段、各勤務欄的番號，不回傳姓名、勤務備註或其他分頁。
+ * 回傳日期、時段、各勤務欄的番號，以及勤務表上出現的「番號→姓名」對照。
+ * 不回傳勤務備註或其他分頁。姓名只在通關碼正確時才回傳，不寫在網站程式裡。
  * 需要分隊通關碼（指令碼屬性 PASSCODE），通關碼不寫在程式裡。
  *
  * 部署：網頁應用程式，執行身分「我」，存取「所有人」。
@@ -21,7 +22,8 @@ function doGet(e) {
       Utilities.sleep(800);
       out = { ok: false, error: 'code' };
     } else {
-      out = { ok: true, v: 2, updated: new Date().toISOString(), days: getDays_(p.from, p.to) };
+      const names = {};
+      out = { ok: true, v: 3, updated: new Date().toISOString(), days: getDays_(p.from, p.to, names), names: names };
     }
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
@@ -35,7 +37,7 @@ function doGet(e) {
 }
 
 /** 預設今天往前 40 天、往後 14 天 */
-function getDays_(from, to) {
+function getDays_(from, to, names) {
   const tz = 'Asia/Taipei';
   const now = new Date();
   const fmt = d => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
@@ -53,23 +55,25 @@ function getDays_(from, to) {
   const days = {};
   months.forEach(ym => {
     const month = readMonth_(ym);
-    Object.keys(month).forEach(d => { if (d >= f && d <= t) days[d] = month[d]; });
+    Object.keys(month.days).forEach(d => { if (d >= f && d <= t) days[d] = month.days[d]; });
+    if (names) Object.keys(month.names).forEach(n => { names[n] = month.names[n]; });
   });
   return days;
 }
 
 function readMonth_(ym) {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get('m:' + ym);
+  const hit = cache.get('m3:' + ym);
   if (hit) return JSON.parse(hit);
   const sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB(ym));
-  const data = sh ? parseMonth(sh.getDataRange().getDisplayValues()) : {};
-  try { cache.put('m:' + ym, JSON.stringify(data), CACHE_SECONDS); } catch (e) { /* 太大就不快取 */ }
+  const names = {};
+  const data = { days: sh ? parseMonth(sh.getDataRange().getDisplayValues(), names) : {}, names: names };
+  try { cache.put('m3:' + ym, JSON.stringify(data), CACHE_SECONDS); } catch (e) { /* 太大就不快取 */ }
   return data;
 }
 
 /** 解析一個月的分頁；每天一個區塊：「中山分隊勤務表」｜日期，下一列是「時段」與各勤務欄 */
-function parseMonth(v) {
+function parseMonth(v, names) {
   const days = {};
   for (let r = 0; r < v.length; r++) {
     const jc = v[r].indexOf('中山分隊勤務表');
@@ -84,6 +88,7 @@ function parseMonth(v) {
       const tm = String(v[k][jc] || '').trim().match(/^(\d{1,2})(?::\d{2})?\s*[～~\-–]\s*(\d{1,2})(?::\d{2})?$/);
       if (!tm) break;
       slots.push({ t: Number(tm[1]) + '~' + Number(tm[2]), a: cols.map(o => nums_(v[k][o.c])) });
+      if (names) cols.forEach(o => names_(v[k][o.c], names));
     }
     if (slots.length) days[dm[1] + '-' + dm[2] + '-' + dm[3]] = { cols: cols.map(o => o.l), slots: slots };
   }
@@ -100,11 +105,19 @@ function nums_(s) {
   return out;
 }
 
+/** 「05 王小明\n12 陳大同」→ {5:'王小明', 12:'陳大同'} */
+function names_(s, into) {
+  const re = /(?:^|[\s　,，、])0*(\d{1,2})[\s　]*([\u3400-\u9fff]{2,4})/g;
+  let m;
+  while ((m = re.exec(String(s || '')))) into[Number(m[1])] = m[2];
+}
+
 /** 在編輯器執行一次，檢查讀得到這個月的資料（會要求授權） */
 function testThisMonth() {
   const ym = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM');
   const d = readMonth_(ym);
-  Logger.log(ym + ' 讀到 ' + Object.keys(d).length + ' 天：' + Object.keys(d).join(', '));
+  Logger.log(ym + ' 讀到 ' + Object.keys(d.days).length + ' 天：' + Object.keys(d.days).join(', '));
+  Logger.log('番號對照 ' + Object.keys(d.names).length + ' 人');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth };
+if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_ };
