@@ -165,6 +165,7 @@ dialog::backdrop{background:#000a}
  <label for="code" style="display:block;margin-top:12px"><b>分隊通關碼</b></label>
  <div class="row"><input id="code" type="password" autocomplete="off" placeholder="向分隊取得" style="flex:3 1 160px"><button class="btn" id="codeBtn" style="flex:1 1 80px">確定</button></div>
  <p class="hint">有通關碼才讀得到每日勤務表和隊員姓名。</p>
+ <p class="hint" id="dutyInfo"></p>
  <h3>資料存在哪裡</h3>
  <p class="hint" style="margin-top:0">你標記的內容只存在這支手機的瀏覽器裡，不會上傳，也看不到別人的。換手機或清除瀏覽器資料前，先備份。</p>
  <div class="row" style="margin-top:8px"><button class="btn" id="expBtn">複製備份碼</button><button class="btn" id="impBtn">貼上備份碼還原</button></div>
@@ -229,7 +230,7 @@ let slotsPrev=[];
 /* 勤務表資料格式：{days:{'2026-12-11':{cols:[...],slots:[{t:'8~9',a:[[13],[5,12],...]}]}}}；a 也可以是 {欄名:[番號]} */
 function norm(days){const o={};for(const[k,d]of Object.entries(days||{})){if(!d||!Array.isArray(d.slots))continue;
  o[k]={cols:d.cols,leave:d.leave||{},slots:d.slots.map(s=>({t:s.t,a:Array.isArray(s.a)?Object.fromEntries(d.cols.map((c,i)=>[c,s.a[i]||[]])):s.a}))}}return o}
-let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='';
+let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='',dutyV='';
 function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now();const sc=document.createElement('script');
  const done=()=>{delete window[cb];sc.remove();clearTimeout(tm)};const tm=setTimeout(()=>{done();bad(Error('timeout'))},20000);
  window[cb]=j=>{done();ok(j)};sc.onerror=()=>{done();bad(Error('network'))};sc.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
@@ -245,7 +246,7 @@ async function loadDuty(){
  if(!mem.code){dutyState=cached!=null?'cached':'nocode';render();return}
  dutyState=cached!=null?'cached':'loading';render();
  try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
-  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
+  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -358,7 +359,9 @@ function fillNo(){$('#myNo').innerHTML='<option value="">還沒選</option>'+Arr
 fillNo();
 $('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
 $('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
-$('#setBtn').addEventListener('click',()=>{fillNo();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
+function dutyInfo(){const st={ok:'剛剛已更新',cached:'用上次存的',badcode:'通關碼不對',error:'讀不到',loading:'讀取中',nocode:'還沒輸入通關碼',sample:'範例資料'}[dutyState]||dutyState;
+ $('#dutyInfo').textContent=`勤務表狀態：${st}${dutyV?'（v'+dutyV+'）':''}，${Object.keys(duty).length} 天，姓名 ${Object.keys(names).length} 人`}
+$('#setBtn').addEventListener('click',()=>{fillNo();dutyInfo();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
 dlg.addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target===dlg)dlg.close()});
 $('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
 $('#expBtn').addEventListener('click',async()=>{const code='ZSCAL1:'+btoa(unescape(encodeURIComponent(JSON.stringify({v:1,me:mem.me,days:mem.days}))));$('#bk').value=code;
