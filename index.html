@@ -225,13 +225,18 @@ let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='';
 function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now();const sc=document.createElement('script');
  const done=()=>{delete window[cb];sc.remove();clearTimeout(tm)};const tm=setTimeout(()=>{done();bad(Error('timeout'))},20000);
  window[cb]=j=>{done();ok(j)};sc.onerror=()=>{done();bad(Error('network'))};sc.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
+/* 先用不帶 Google 登入資料的 fetch，避免 Safari 登了 Google 帳號時被導到「無法開啟這個檔案」；失敗再退回 JSONP */
+async function getDuty(url){const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),20000);
+ try{const r=await fetch(url,{credentials:'omit',cache:'no-store',redirect:'follow',signal:ctl.signal});clearTimeout(tm);
+  const t=await r.text();try{return JSON.parse(t)}catch(e){throw Error('format')}}
+ catch(e){clearTimeout(tm);return jsonp(url)}}
 function useCache(){try{const c=JSON.parse(localStorage.getItem(KEY+'.duty')||'null');if(c&&c.days){duty=norm(c.days);return c.updated||''}}catch(e){}return null}
 async function loadDuty(){
  if(!DUTY_URL)return;dutyIsSample=false;
  const cached=useCache();
  if(!mem.code){dutyState=cached!=null?'cached':'nocode';render();return}
  dutyState=cached!=null?'cached':'loading';render();
- try{const j=await jsonp(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
+ try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
   if(j&&j.ok&&j.days){duty=norm(j.days);dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days}))}catch(e){}}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
