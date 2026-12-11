@@ -207,7 +207,7 @@ function apply(k,b){const d={...get(k)};
 
 /* ---------- 當日勤務表 ---------- */
 /* 正式上線時：把 DUTY_URL 設成分隊勤務表的資料網址（番號與姓名，要通關碼）。沒設定時用範例資料。 */
-const DUTY_URL='https://script.google.com/macros/s/AKfycby66uW05Z33dVYhMjA7i5uymohr-__3FXpn07B5Sv-N2YN9P1U-5JzR1Dpyv61ZTk9ozA/exec';
+const DUTY_URL='https://script.google.com/macros/s/AKfycbwbVKgNRB0Sqhmo__ImHT0k8LoSUgmkdKbe1DunLxLdb6kNsA3RqxVtwheWdMN8UjNKrA/exec';
 let duty={},names={},dutyIsSample=!DUTY_URL;
 /* 番號→姓名（從勤務表讀到才有） */
 const nameOf=n=>names[n]||'';
