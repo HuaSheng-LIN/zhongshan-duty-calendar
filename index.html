@@ -221,7 +221,7 @@ let slotsPrev=[];
 /* 勤務表資料格式：{days:{'2026-12-11':{cols:[...],slots:[{t:'8~9',a:[[13],[5,12],...]}]}}}；a 也可以是 {欄名:[番號]} */
 function norm(days){const o={};for(const[k,d]of Object.entries(days||{})){if(!d||!Array.isArray(d.slots))continue;
  o[k]={cols:d.cols,leave:d.leave||{},slots:d.slots.map(s=>({t:s.t,a:Array.isArray(s.a)?Object.fromEntries(d.cols.map((c,i)=>[c,s.a[i]||[]])):s.a}))}}return o}
-let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0;
+let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='';
 function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now();const sc=document.createElement('script');
  const done=()=>{delete window[cb];sc.remove();clearTimeout(tm)};const tm=setTimeout(()=>{done();bad(Error('timeout'))},20000);
  window[cb]=j=>{done();ok(j)};sc.onerror=()=>{done();bad(Error('network'))};sc.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
@@ -233,8 +233,8 @@ async function loadDuty(){
  dutyState=cached!=null?'cached':'loading';render();
  try{const j=await jsonp(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
   if(j&&j.ok&&j.days){duty=norm(j.days);dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days}))}catch(e){}}
-  else dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}
- catch(e){dutyState=cached!=null?'cached':'error'}
+  else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
+ catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&DUTY_URL&&Date.now()-dutyAt>6e5)loadDuty()});
@@ -287,7 +287,7 @@ function renderDay(){
  ${get(addDays(k,-1)).n?`<p class="hint">前一天${NIGHT[get(addDays(k,-1)).n]}，今天 08:00 下勤。</p>`:''}
  <h3>備註</h3><textarea id="note" placeholder="例如：換班、訓練、請假事由">${esc(v.note)}</textarea>
  <h3>當天勤務表 ${tb&&dutyIsSample?'<span class="tag">範例資料</span>':''}</h3>`;
- const msg={nocode:'先到右上角「⚙ 設定」輸入分隊通關碼，才看得到勤務表。',badcode:'分隊通關碼不對，請到「⚙ 設定」重新輸入。',loading:'勤務表讀取中…',error:'勤務表暫時讀不到，請確認網路後再開一次。'}[dutyState];
+ const msg={nocode:'先到右上角「⚙ 設定」輸入分隊通關碼，才看得到勤務表。',badcode:'分隊通關碼不對，請到「⚙ 設定」重新輸入。',loading:'勤務表讀取中…',error:'勤務表暫時讀不到，請確認網路後再開一次。'+(dutyErr?'（'+esc(dutyErr)+'）':'')}[dutyState];
  if(!tb)h+=`<p class="empty">${msg&&!Object.keys(duty).length?msg:'這天的勤務表還沒有放上來。沒有勤務表不代表休假。'}</p>`;
  else{
   h+=`<div class="tabs"><button data-tab="mine" aria-pressed="${tab==='mine'}">我的時段</button><button data-tab="all" aria-pressed="${tab==='all'}">全分隊（番號）</button></div>`;
