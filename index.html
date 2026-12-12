@@ -231,6 +231,8 @@ function sampleTable(k){/* 範例：番號隨機產生，不是真的班 */
 let slotsPrev=[];
 /* 勤務表資料格式：{days:{'2026-12-11':{cols:[...],slots:[{t:'8~9',a:[[13],[5,12],...]}]}}}；a 也可以是 {欄名:[番號]} */
 function norm(days){const o={};for(const[k,d]of Object.entries(days||{})){if(!d||!Array.isArray(d.slots))continue;
+ /* 試算表先排好但還沒填人的日子不算有勤務表 */
+ if(!d.slots.some(x=>Object.values(x.a||{}).some(v=>Array.isArray(v)&&v.length))&&!Object.keys(d.leave||{}).length)continue;
  o[k]={cols:d.cols,leave:d.leave||{},slots:d.slots.map(s=>({t:s.t,a:Array.isArray(s.a)?Object.fromEntries(d.cols.map((c,i)=>[c,s.a[i]||[]])):s.a}))}}return o}
 let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='',dutyV='';
 function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now()+'_'+(jsonp.n=(jsonp.n||0)+1);const sc=document.createElement('script');
