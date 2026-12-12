@@ -100,6 +100,8 @@ td.me{background:var(--yellow);color:#1d1f24;font-weight:900;border-radius:4px}
 .tabs{display:flex;gap:6px;margin:8px 0}
 .tabs button{flex:1;min-height:40px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);font-weight:700}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.notes{white-space:pre-wrap;line-height:1.6;font-size:14.5px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:6px 0 0}
+.xls{width:100%;height:70vh;min-height:420px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px}
 .tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 6px;background:var(--yellow);color:#1d1f24;font-weight:700}
 dialog{border:0;border-radius:20px;padding:16px;width:min(94vw,520px);max-height:90vh;background:var(--card);color:var(--ink)}
@@ -231,7 +233,7 @@ let slotsPrev=[];
 function norm(days){const o={};for(const[k,d]of Object.entries(days||{})){if(!d||!Array.isArray(d.slots))continue;
  o[k]={cols:d.cols,leave:d.leave||{},slots:d.slots.map(s=>({t:s.t,a:Array.isArray(s.a)?Object.fromEntries(d.cols.map((c,i)=>[c,s.a[i]||[]])):s.a}))}}return o}
 let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='',dutyV='';
-function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now();const sc=document.createElement('script');
+function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now()+'_'+(jsonp.n=(jsonp.n||0)+1);const sc=document.createElement('script');
  const done=()=>{delete window[cb];sc.remove();clearTimeout(tm)};const tm=setTimeout(()=>{done();bad(Error('timeout'))},20000);
  window[cb]=j=>{done();ok(j)};sc.onerror=()=>{done();bad(Error('network'))};sc.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
 /* 先用不帶 Google 登入資料的 fetch，避免 Safari 登了 Google 帳號時被導到「無法開啟這個檔案」；失敗再退回 JSONP */
@@ -294,6 +296,31 @@ function render(){
  renderDay();
 }
 let tab='mine';
+/* 每日勤務分配表（原始 Excel）：附記、備註、雲端連結。點到哪天才去讀那天的 */
+let daily={};try{daily=JSON.parse(localStorage.getItem(KEY+'.daily')||'{}')||{}}catch(e){daily={}}
+const driveOk=u=>/^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view$/.test(String(u||''));
+function saveDaily(){const ks=Object.keys(daily).filter(k=>daily[k]&&typeof daily[k]==='object').sort().slice(-40);
+ try{localStorage.setItem(KEY+'.daily',JSON.stringify(Object.fromEntries(ks.map(k=>[k,daily[k]]))))}catch(e){}}
+const dailyAt={};
+function needDaily(k){if(dutyIsSample||!DUTY_URL||!mem.code)return;
+ if(dailyAt[k]&&Date.now()-dailyAt[k]<6e5)return;dailyAt[k]=Date.now();
+ const had=daily[k]&&typeof daily[k]==='object';if(!had)daily[k]='loading';
+ getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&day=${k}`).then(j=>{
+  if(j&&j.ok&&j.daily){daily[k]=j.daily;if(j.daily.names)names=Object.assign({},names,j.daily.names);saveDaily()}
+  else{if(!had)daily[k]=j&&j.ok?'old':'err';if(!(j&&j.ok))delete dailyAt[k]}
+  if(sel===k)renderDay()}).catch(()=>{if(!had)daily[k]='err';delete dailyAt[k];if(sel===k)renderDay()})}
+function dailyBlock(k){const dl=daily[k];
+ if(!dl||typeof dl!=='object'||!dl.found||!(dl.notes||[]).length)return '';
+ return dl.notes.map(n=>`<h3>${esc(n.l)}</h3><p class="notes">${esc(n.t)}</p>`).join('')}
+function dayTabs(){return `<div class="tabs"><button data-tab="mine" aria-pressed="${tab==='mine'}">我的時段</button><button data-tab="all" aria-pressed="${tab==='all'}">全分隊</button>${dutyIsSample?'':`<button data-tab="xls" aria-pressed="${tab==='xls'}">原始完整Excel</button>`}</div>`}
+function xlsView(k){const dl=daily[k];
+ if(dl==='loading'||dl===undefined)return '<p class="empty">原始勤務分配表讀取中…</p>';
+ if(dl==='old')return '<p class="empty">要先更新 Apps Script 才看得到原始勤務分配表。</p>';
+ if(dl==='err')return '<p class="empty">原始勤務分配表暫時讀不到，請確認網路後再開一次。</p>';
+ if(!dl.found||!driveOk(dl.url))return '<p class="empty">雲端還沒有這天的勤務分配表。</p>';
+ return `<iframe class="xls" src="${esc(dl.url.replace(/\/view$/,'/preview'))}" title="當天勤務分配表" loading="lazy"></iframe>
+ <a class="btn" style="display:block;text-align:center;margin-top:8px;text-decoration:none" href="${esc(dl.url)}" target="_blank" rel="noopener">在 Google 雲端硬碟開啟</a>
+ <p class="hint">要能開啟雲端硬碟的這份檔案才看得到；看不到時請向分隊確認檔案的分享設定。</p>`}
 function renderDay(){
  const k=sel,v=get(k),d=parse(k),tb=tableFor(k),no=mem.me;
  let h=`<h2>${d.getMonth()+1}月${d.getDate()}日（${WD[d.getDay()]}）</h2>
@@ -303,10 +330,15 @@ function renderDay(){
  <h3>備註</h3><textarea id="note" placeholder="例如：換班、訓練、請假事由">${esc(v.note)}</textarea>
  <h3>當天勤務表 ${tb&&dutyIsSample?'<span class="tag">範例資料</span>':''}</h3>`;
  const msg={nocode:'先到右上角「⚙ 設定」輸入分隊通關碼，才看得到勤務表。',badcode:'分隊通關碼不對，請到「⚙ 設定」重新輸入。',loading:'勤務表讀取中…',error:'勤務表暫時讀不到，請確認網路後再開一次。'+(dutyErr?'（'+esc(dutyErr)+'）':'')}[dutyState];
- if(!tb)h+=`<p class="empty">${msg&&!Object.keys(duty).length?msg:'這天的勤務表還沒有放上來。沒有勤務表不代表休假。'}</p>`;
+ needDaily(k);
+ if(!tb){const hasX=daily[k]&&typeof daily[k]==='object'&&daily[k].found;
+  if(hasX)h+=dayTabs();
+  if(hasX&&tab==='xls')h+=xlsView(k);
+  else{h+=`<p class="empty">${msg&&!Object.keys(duty).length?msg:'這天的勤務表還沒有放上來。沒有勤務表不代表休假。'}</p>`;if(hasX)h+=dailyBlock(k)}}
  else{
-  h+=`<div class="tabs"><button data-tab="mine" aria-pressed="${tab==='mine'}">我的時段</button><button data-tab="all" aria-pressed="${tab==='all'}">全分隊</button></div>`;
-  if(tab==='mine'){
+  h+=dayTabs();
+  if(tab==='xls')h+=xlsView(k);
+  else if(tab==='mine'){
    if(!no)h+=`<p class="empty">先到右上角「⚙ 設定」選你的番號，就能看到你自己的時段。</p>`;
    else{const r=mine(tb,no);
     if(r.leave.length)h+=`<p><b>${esc(meLabel(no))}：${r.leave.map(esc).join('、')}</b></p>`;
@@ -319,6 +351,7 @@ function renderDay(){
    h+=`<div class="scroll"><table><thead><tr><th>時段</th>${tb.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tb.slots.map(s=>`<tr><td>${esc(s.t)}</td>${tb.cols.map(c=>`<td>${(s.a[c]||[]).map(x=>x===no?`<span class="who"><span class="tag">${esc(who(x))}</span></span>`:`<span class="who">${esc(who(x))}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
    <p class="hint">${Object.entries(tb.leave||{}).filter(([,v])=>v.length).map(([l,v])=>`${esc(l)}：${v.join(',')}`).join('　')}</p>`;
   }
+  if(tab!=='xls')h+=dailyBlock(k);
   if(!dutyIsSample)h+=`<p class="hint">${dutyState==='cached'?'沒連上網路，顯示上次讀到的勤務表。':dutyState==='badcode'?'通關碼不對，顯示上次讀到的勤務表。':'勤務表每次打開會自動更新。'}以分隊最新公告為準。</p>`;
   if(dutyIsSample)h+=`<p class="hint">目前是範例勤務表，番號是隨機產生的，不是真的班。正式版會換成分隊每天的勤務分配表。</p>`;
  }
@@ -357,7 +390,7 @@ document.addEventListener('keydown',e=>{if(e.target.matches('textarea,input,sele
 const dlg=$('#setDlg');
 function fillNo(){$('#myNo').innerHTML='<option value="">還沒選</option>'+Array.from({length:40},(_,i)=>`<option value="${i+1}">${esc(meLabel(i+1))}</option>`).join('')}
 fillNo();
-$('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
+$('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();for(const d in dailyAt)delete dailyAt[d];for(const d in daily)if(typeof daily[d]!=='object')delete daily[d];toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
 $('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
 function dutyInfo(){const st={ok:'剛剛已更新',cached:'用上次存的',badcode:'通關碼不對',error:'讀不到',loading:'讀取中',nocode:'還沒輸入通關碼',sample:'範例資料'}[dutyState]||dutyState;
  $('#dutyInfo').textContent=`勤務表狀態：${st}${dutyV?'（v'+dutyV+'）':''}，${Object.keys(duty).length} 天，姓名 ${Object.keys(names).length} 人`}
