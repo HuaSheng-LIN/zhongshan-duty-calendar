@@ -1,4 +1,13 @@
 <!DOCTYPE html>
+<!--
+  中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v1.5  2026-12-15  勤務表更動推播通知；月曆底下顯示網站與 Apps Script 版本
+  v1.4  2026-12-12  還沒填人的勤務表日子不顯示黃點
+  v1.3  2026-12-12  勤務表下方顯示附記、備註；加上「原始完整Excel」分頁
+  v1.2  2026-12-11  勤務表加上姓名；頂端顯示「您好，番號 姓名」
+  v1.1  2026-12-11  接上分隊勤務表；修正 Safari 讀不到勤務表
+  v1.0  2026-12-11  個人標記上班、休假、夜救、值宿與備註；每日勤務表
+-->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -148,6 +157,7 @@ dialog::backdrop{background:#000a}
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--yellow);display:inline-block;box-shadow:0 0 0 1px #0003"></i>有勤務表</span>
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--mute);display:inline-block"></i>有備註</span>
    </div>
+   <p class="hint" id="ver" style="text-align:right;font-size:12px;margin-top:10px"></p>
   </section>
   <section class="panel">
    <h2 id="sumT">本月統計</h2>
@@ -185,6 +195,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
+const APP_VERSION='1.5',APP_DATE='2026-12-15';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -237,7 +248,7 @@ function norm(days){const o={};for(const[k,d]of Object.entries(days||{})){if(!d|
  /* 試算表先排好但還沒填人的日子不算有勤務表 */
  if(!d.slots.some(x=>Object.values(x.a||{}).some(v=>Array.isArray(v)&&v.length))&&!Object.keys(d.leave||{}).length)continue;
  o[k]={cols:d.cols,leave:d.leave||{},slots:d.slots.map(s=>({t:s.t,a:Array.isArray(s.a)?Object.fromEntries(d.cols.map((c,i)=>[c,s.a[i]||[]])):s.a}))}}return o}
-let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='',dutyV='';
+let dutyState=DUTY_URL?'nocode':'sample',dutyAt=0,dutyErr='',dutyV='',dutySV=localStorage.getItem(KEY+'.sv')||'';
 function jsonp(url){return new Promise((ok,bad)=>{const cb='__zsDuty'+Date.now()+'_'+(jsonp.n=(jsonp.n||0)+1);const sc=document.createElement('script');
  const done=()=>{delete window[cb];sc.remove();clearTimeout(tm)};const tm=setTimeout(()=>{done();bad(Error('timeout'))},20000);
  window[cb]=j=>{done();ok(j)};sc.onerror=()=>{done();bad(Error('network'))};sc.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
@@ -253,7 +264,7 @@ async function loadDuty(){
  if(!mem.code){dutyState=cached!=null?'cached':'nocode';render();return}
  dutyState=cached!=null?'cached':'loading';render();
  try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
-  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
+  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -281,6 +292,7 @@ const isNight=h=>Number(h)>=22||Number(h)<8;
 /* ---------- 畫面 ---------- */
 let view=new Date();view.setDate(1);let sel=ymd(new Date()),brush=null,undo=null;
 function render(){
+ $('#ver').textContent=`網站 v${APP_VERSION}（${APP_DATE}）`+(DUTY_URL&&dutySV?`｜Apps Script ${/^\d/.test(dutySV)?'v'+dutySV:dutySV}`:'');
  const y=view.getFullYear(),m=view.getMonth();
  $('#mt').textContent=`${y}年${m+1}月`;
  $('#hello').innerHTML=mem.me?`您好，${esc(meLabel(mem.me))}`:'<button id="helloSet">還沒選番號，點這裡設定</button>';

@@ -1,6 +1,13 @@
 /**
  * 中山分隊勤務月曆｜勤務表資料
  *
+ * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v5.1  2026-12-15  推播通知改成花俏版文字；回應裡帶版本號
+ * v5    2026-12-15  勤務表更動推播通知（Firebase），每 15 分鐘比對
+ * v4    2026-12-12  讀當天「勤務分配表」xlsx 的附記、備註；試算表、資料夾 ID 改放指令碼屬性
+ * v3    2026-12-11  回傳番號對照的姓名
+ * v2    2026-12-11  每日勤務表（番號），需要通關碼
+ *
  * 讀「勤務暨火警任務編組表」的「勤務表（YYYY-MM）」分頁，
  * 回傳日期、時段、各勤務欄的番號，以及勤務表上出現的「番號→姓名」對照。
  * 另外用 ?day=YYYY-MM-DD 讀「每日勤務分配表」資料夾裡當天的 xlsx，回傳附記、備註和檔案連結。
@@ -16,6 +23,7 @@
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
+const SCRIPT_VERSION = '5.1';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -44,6 +52,7 @@ function doGet(e) {
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
   }
+  out.sv = SCRIPT_VERSION;
   const body = JSON.stringify(out);
   const cb = String(p.callback || '');
   if (/^[A-Za-z_$][\w$]{0,40}$/.test(cb)) {
