@@ -291,9 +291,11 @@ function diffDays_(days, snaps, today) {
 
 /** 一個人的通知內容 */
 function pushText_(list) {
-  const lines = list.slice(0, 3).map(x => dayLabel_(x.d) + (x.first ? '勤務表排出了：' : '有更動：') + (x.s || '你這天沒有排班'));
-  if (list.length > 3) lines.push('還有 ' + (list.length - 3) + ' 天有更動，打開月曆看');
-  return { title: '勤務表有更動', body: lines.join('\n'), url: './#' + list[0].d };
+  const lines = list.slice(0, 3).map(x => x.first
+    ? '🆕 ' + dayLabel_(x.d) + '勤務表出爐啦～ 👉 ' + (x.s || '你這天沒排到班')
+    : x.s ? '📢 ' + dayLabel_(x.d) + '班表變動！👉 ' + x.s : '😎 ' + dayLabel_(x.d) + '你這天沒排到班囉');
+  if (list.length > 3) lines.push('⋯還有 ' + (list.length - 3) + ' 天有變動，點我看月曆 👀');
+  return { title: '🚒 中山分隊｜勤務異動快報', body: lines.join('\n'), url: './#' + list[0].d };
 }
 
 /** 每 15 分鐘由觸發條件執行：比對今天起到下個月底的勤務表 */
