@@ -168,6 +168,9 @@ dialog::backdrop{background:#000a}
  <div class="row"><input id="code" type="password" autocomplete="off" placeholder="向分隊取得" style="flex:3 1 160px"><button class="btn" id="codeBtn" style="flex:1 1 80px">確定</button></div>
  <p class="hint">有通關碼才讀得到每日勤務表和隊員姓名。</p>
  <p class="hint" id="dutyInfo"></p>
+ <h3>勤務表更動通知</h3>
+ <p class="hint" style="margin-top:0" id="pushInfo"></p>
+ <button class="btn" id="pushBtn" style="width:100%;margin-top:8px">開啟通知</button>
  <h3>資料存在哪裡</h3>
  <p class="hint" style="margin-top:0">你標記的內容只存在這支手機的瀏覽器裡，不會上傳，也看不到別人的。換手機或清除瀏覽器資料前，先備份。</p>
  <div class="row" style="margin-top:8px"><button class="btn" id="expBtn">複製備份碼</button><button class="btn" id="impBtn">貼上備份碼還原</button></div>
@@ -193,8 +196,8 @@ const addDays=(k,n)=>{const d=parse(k);d.setDate(d.getDate()+n);return ymd(d)};
 const WD='日一二三四五六';
 
 /* ---------- 個人資料：只存在本機 ---------- */
-let mem={v:1,me:null,code:null,days:{}};
-function load(){try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&r.days)mem={v:1,me:r.me??null,code:r.code??null,days:r.days}}catch(e){}}
+let mem={v:1,me:null,code:null,days:{},push:null};
+function load(){try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&r.days)mem={v:1,me:r.me??null,code:r.code??null,days:r.days,push:r.push||null}}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(mem));return true}catch(e){toast('這個瀏覽器無法儲存，關掉後標記會消失');return false}}
 const get=k=>mem.days[k]||{};
 function put(k,v){const c={};if(v.s)c.s=v.s;if(v.n)c.n=v.n;if(v.note&&v.note.trim())c.note=v.note.trim();
@@ -396,22 +399,73 @@ $('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||nu
 $('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
 function dutyInfo(){const st={ok:'剛剛已更新',cached:'用上次存的',badcode:'通關碼不對',error:'讀不到',loading:'讀取中',nocode:'還沒輸入通關碼',sample:'範例資料'}[dutyState]||dutyState;
  $('#dutyInfo').textContent=`勤務表狀態：${st}${dutyV?'（v'+dutyV+'）':''}，${Object.keys(duty).length} 天，姓名 ${Object.keys(names).length} 人`}
-$('#setBtn').addEventListener('click',()=>{fillNo();dutyInfo();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
+$('#setBtn').addEventListener('click',()=>{fillNo();dutyInfo();pushView();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
 dlg.addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target===dlg)dlg.close()});
-$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
+$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();pushResub();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
 $('#expBtn').addEventListener('click',async()=>{const code='ZSCAL1:'+btoa(unescape(encodeURIComponent(JSON.stringify({v:1,me:mem.me,days:mem.days}))));$('#bk').value=code;
  try{await navigator.clipboard.writeText(code);toast('備份碼已複製，可以貼到 LINE 記事本或備忘錄保存')}catch(e){$('#bk').select();toast('請手動複製下方的備份碼')}});
 $('#impBtn').addEventListener('click',()=>{const t=$('#bk').value.trim();
  try{if(!t.startsWith('ZSCAL1:'))throw 0;const r=JSON.parse(decodeURIComponent(escape(atob(t.slice(7)))));if(!r||typeof r.days!=='object')throw 0;
-  snapshot();mem={v:1,me:r.me??mem.me,code:mem.code,days:r.days};save();render();dlg.close();toast(`已還原 ${Object.keys(r.days).length} 天的標記`,true)}
+  snapshot();mem={v:1,me:r.me??mem.me,code:mem.code,days:r.days,push:mem.push};save();render();dlg.close();toast(`已還原 ${Object.keys(r.days).length} 天的標記`,true)}
  catch(e){toast('備份碼看不懂，請確認整段都有貼上')}});
 $('#wipeBtn').addEventListener('click',()=>{if($('#wipeBtn').dataset.sure!=='1'){$('#wipeBtn').dataset.sure='1';$('#wipeBtn').textContent='再按一次確定清除';return}
  snapshot();mem.days={};save();render();dlg.close();$('#wipeBtn').dataset.sure='';$('#wipeBtn').textContent='清除這支手機上的所有標記';toast('已清除所有標記',true)});
 
+/* 勤務表更動通知：用 Firebase 拿這支手機的通知權杖，登記到 Apps Script；誰的時段有變就只通知誰 */
+const FB='https://www.gstatic.com/firebasejs/10.14.1/';
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&location.protocol==='https:';
+let pushBusy=false;
+function pushView(){const i=$('#pushInfo'),b=$('#pushBtn');let t='',btn='開啟通知',dis=false;
+ const on=mem.push&&mem.push.tk&&pushOk()&&Notification.permission==='granted';
+ if(!DUTY_URL){t='範例模式沒有通知。';dis=true}
+ else if(on){t=`已開啟：${meLabel(mem.push.no)}的時段有變動時會通知你（每 15 分鐘檢查一次）。`;btn='關閉通知'}
+ else if(!mem.code){t='先輸入上方的分隊通關碼。';dis=true}
+ else if(!mem.me){t='先選上方的番號，才知道要通知你哪些時段。';dis=true}
+ else if(isIOS&&!standalone()){t='iPhone 要先把這個 App 加到主畫面（iOS 16.4 以上），再從主畫面打開，才能開通知。';dis=true}
+ else if(!pushOk()){t='這支手機的瀏覽器不支援通知。';dis=true}
+ else if(Notification.permission==='denied'){t='通知被關掉了，請到手機設定裡允許這個 App 的通知，再回來按開啟。';dis=true}
+ else t='你的時段有變動，或之後的勤務表排出來時，會通知你。';
+ if(pushBusy){btn='設定中…';dis=true}
+ i.textContent=t;b.textContent=btn;b.disabled=dis}
+async function fbToken(){
+ const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&push=cfg`);
+ if(!j||!j.ok)throw Error(j&&j.error==='code'?'通關碼不對':'讀不到設定');
+ if(!('push' in j))throw Error('分隊的 Apps Script 還沒更新');
+ if(!j.push)throw Error('分隊還沒開通推播');
+ const[a,m]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-messaging.js')]);
+ const app=a.getApps().length?a.getApp():a.initializeApp(j.push.cfg);
+ const reg=await navigator.serviceWorker.ready;
+ const tk=await m.getToken(m.getMessaging(app),{vapidKey:j.push.vapid,serviceWorkerRegistration:reg});
+ if(!tk)throw Error('拿不到這支手機的通知權杖');return tk}
+async function pushSub(tk,no){const r=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&sub=${encodeURIComponent(tk)}&no=${no}`);
+ if(!r||!r.ok||!r.sub)throw Error(r&&r.ok?'分隊的 Apps Script 還沒更新':'登記失敗')}
+async function pushOn(){
+ let perm=Notification.permission;
+ if(perm!=='granted'){try{perm=await Notification.requestPermission()}catch(e){perm='denied'}}
+ if(perm!=='granted'){toast('沒有允許通知');pushView();return}
+ pushBusy=true;pushView();
+ try{const tk=await fbToken();await pushSub(tk,mem.me);mem.push={tk,no:mem.me};save();toast('已開啟通知')}
+ catch(e){toast('開啟通知失敗：'+((e&&e.message)||e))}
+ finally{pushBusy=false;pushView()}}
+async function pushOff(){const tk=mem.push&&mem.push.tk;mem.push=null;save();pushView();toast('已關閉通知');
+ if(!tk)return;try{await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&unsub=${encodeURIComponent(tk)}`)}catch(e){}
+ try{const reg=await navigator.serviceWorker.ready;const sb=await reg.pushManager.getSubscription();if(sb)await sb.unsubscribe()}catch(e){}}
+async function pushResub(){if(!mem.push||!mem.push.tk||!mem.code)return;
+ if(!mem.me){pushOff();return}
+ if(mem.push.no===mem.me)return;
+ try{await pushSub(mem.push.tk,mem.me);mem.push.no=mem.me;save();pushView()}catch(e){toast('通知的番號沒有換成功，請到設定重新開啟通知')}}
+$('#pushBtn').addEventListener('click',()=>{if(pushBusy)return;(mem.push&&mem.push.tk&&Notification.permission==='granted')?pushOff():pushOn()});
+/* 點通知打開時跳到那一天 */
+function openDay(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k||''))return;sel=k;view=parse(k);view.setDate(1);render()}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.day)openDay(e.data.day)});
+
 /* 加到主畫面後可離線開啟（只在正式網址有效） */
 if('serviceWorker' in navigator&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 
-load();render();loadDuty();
+load();if(/^#\d{4}-\d{2}-\d{2}$/.test(location.hash)){const k=location.hash.slice(1);sel=k;view=parse(k);view.setDate(1);history.replaceState(null,'',location.pathname+location.search)}
+render();loadDuty();
 }
 </script>
 </body>

@@ -9,6 +9,9 @@
  * 試算表和資料夾的 ID 也放在指令碼屬性：SHEET_ID（勤務暨火警任務編組表）、DAILY_FOLDER_ID（每日勤務分配表資料夾），
  * 因為這兩份檔案「知道連結的人」就能開，ID 不能出現在公開的程式碼裡。
  *
+ * 推播通知（選用）：指令碼屬性 FIREBASE_CONFIG、FIREBASE_VAPID、FIREBASE_SA 設好後，執行一次 setupPush，
+ * 之後每 15 分鐘比對勤務表，誰的時段有變就只通知誰。
+ *
  * 部署：網頁應用程式，執行身分「我」，存取「所有人」。
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
@@ -25,7 +28,13 @@ function doGet(e) {
       Utilities.sleep(800);
       out = { ok: false, error: 'code' };
     } else {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''))) {
+      if (p.push === 'cfg') {
+        out = { ok: true, v: 5, push: pushCfg_() };
+      } else if (p.sub) {
+        out = { ok: true, v: 5, sub: addSub_(p.sub, p.no) };
+      } else if (p.unsub) {
+        out = { ok: true, v: 5, unsub: delSub_(p.unsub) };
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''))) {
         out = { ok: true, v: 4, day: p.day, daily: getDaily_(p.day) };
       } else {
       const names = {};
@@ -201,4 +210,194 @@ function testThisMonth() {
   Logger.log('番號對照 ' + Object.keys(d.names).length + ' 人');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes };
+/* ===================== 推播通知 ===================== */
+
+/** 給網站的 Firebase 網頁設定（可以直接貼 Firebase 主控台給的 const firebaseConfig = {...} 整段） */
+function pushCfg_() {
+  const pr = PropertiesService.getScriptProperties();
+  const raw = pr.getProperty('FIREBASE_CONFIG'), vapid = pr.getProperty('FIREBASE_VAPID');
+  if (!raw || !vapid || !pr.getProperty('FIREBASE_SA')) return null;
+  const cfg = {};
+  String(raw).replace(/["']?(\w+)["']?\s*:\s*["']([^"']*)["']/g, (_, k, v) => { cfg[k] = v; return ''; });
+  if (!cfg.apiKey || !cfg.projectId || !cfg.messagingSenderId || !cfg.appId) return null;
+  const keep = {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(k => { if (cfg[k]) keep[k] = cfg[k]; });
+  return { cfg: keep, vapid: String(vapid).trim() };
+}
+
+const subKey_ = tk => 'sub:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(tk))).slice(0, 22);
+
+/** 一台裝置登記一次；換番號就覆蓋 */
+function addSub_(tk, no) {
+  tk = String(tk || ''); no = Number(no);
+  if (!/^[\w:\-]{20,500}$/.test(tk) || !(no >= 1 && no <= 99)) return false;
+  PropertiesService.getScriptProperties().setProperty(subKey_(tk), JSON.stringify({ tk: tk, no: no, t: new Date().toISOString() }));
+  return true;
+}
+function delSub_(tk) {
+  PropertiesService.getScriptProperties().deleteProperty(subKey_(tk));
+  return true;
+}
+
+/** 一天的勤務表 → {番號: '08–10 值班、22–08 值宿'}；22:00–08:00 的緊急救護算夜救、值班算值宿 */
+function summarize_(day) {
+  const pad = n => ('0' + n).slice(-2);
+  const per = {};
+  day.slots.forEach(s => {
+    const ab = String(s.t).split('~').map(Number);
+    const night = ab[0] >= 22 || ab[0] < 8;
+    s.a.forEach((list, i) => (list || []).forEach(no => {
+      let l = day.cols[i];
+      if (night && l === '值班') l = '值宿';
+      if (night && l === '緊急救護') l = '夜救';
+      (per[no] = per[no] || []).push({ a: ab[0], b: ab[1], l: l });
+    }));
+  });
+  const out = {};
+  Object.keys(per).forEach(no => {
+    const segs = [];
+    per[no].forEach(x => {
+      const last = segs.filter(g => g.l === x.l && g.b === x.a)[0];
+      if (last) last.b = x.b; else segs.push({ a: x.a, b: x.b, l: x.l });
+    });
+    out[no] = segs.map(g => pad(g.a) + '–' + pad(g.b) + ' ' + g.l).join('、');
+  });
+  return out;
+}
+
+const WD_ = '日一二三四五六';
+const dayLabel_ = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) + '（' + WD_[new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay()] + '）';
+
+/**
+ * 比對勤務表，找出每個番號有變動的日子。
+ * days：{日期: 一天的勤務表}；snaps：上次記下的 {日期: {番號: 摘要}}。
+ * 回傳 { put: 要記下的新摘要, changes: {番號: [{d, s, first}]} }。還沒填人的日子不動也不通知。
+ */
+function diffDays_(days, snaps, today) {
+  const put = {}, changes = {};
+  Object.keys(days).filter(d => d >= today).sort().forEach(d => {
+    const cur = summarize_(days[d]);
+    if (!Object.keys(cur).length) return;
+    const prev = snaps[d];
+    if (prev && JSON.stringify(prev) === JSON.stringify(cur)) return;
+    put[d] = cur;
+    const nos = Object.keys(Object.assign({}, prev || {}, cur));
+    nos.forEach(no => {
+      if ((prev || {})[no] !== cur[no]) (changes[no] = changes[no] || []).push({ d: d, s: cur[no] || '', first: !prev });
+    });
+  });
+  return { put: put, changes: changes };
+}
+
+/** 一個人的通知內容 */
+function pushText_(list) {
+  const lines = list.slice(0, 3).map(x => dayLabel_(x.d) + (x.first ? '勤務表排出了：' : '有更動：') + (x.s || '你這天沒有排班'));
+  if (list.length > 3) lines.push('還有 ' + (list.length - 3) + ' 天有更動，打開月曆看');
+  return { title: '勤務表有更動', body: lines.join('\n'), url: './#' + list[0].d };
+}
+
+/** 每 15 分鐘由觸發條件執行：比對今天起到下個月底的勤務表 */
+function checkChanges() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    const tz = 'Asia/Taipei', now = new Date();
+    const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const ym = today.slice(0, 7);
+    let y = +ym.slice(0, 4), m = +ym.slice(5, 7) + 1; if (m > 12) { m = 1; y++; }
+    const sh = SpreadsheetApp.openById(prop_('SHEET_ID'));
+    const days = {};
+    [ym, y + '-' + ('0' + m).slice(-2)].forEach(k => {
+      const tab = sh.getSheetByName(TAB(k));
+      if (tab) Object.assign(days, parseMonth(tab.getDataRange().getDisplayValues()));
+    });
+    const pr = PropertiesService.getScriptProperties();
+    const all = pr.getProperties();
+    const snaps = {};
+    Object.keys(all).forEach(k => { if (k.indexOf('snap:') === 0) snaps[k.slice(5)] = JSON.parse(all[k]); });
+    const first = !all.snapInit;
+    const r = diffDays_(days, snaps, today);
+    const put = {};
+    Object.keys(r.put).forEach(d => { put['snap:' + d] = JSON.stringify(r.put[d]); });
+    if (Object.keys(put).length) pr.setProperties(put, false);
+    const old = Utilities.formatDate(new Date(now.getTime() - 2 * 864e5), tz, 'yyyy-MM-dd');
+    Object.keys(snaps).forEach(d => { if (d < old) pr.deleteProperty('snap:' + d); });
+    if (first) { pr.setProperty('snapInit', today); Logger.log('第一次執行，只記下目前的勤務表，不發通知'); return; }
+    const msgs = [];
+    Object.keys(all).forEach(k => {
+      if (k.indexOf('sub:') !== 0) return;
+      const sub = JSON.parse(all[k]);
+      const list = r.changes[sub.no];
+      if (list) msgs.push({ key: k, tk: sub.tk, msg: pushText_(list) });
+    });
+    if (Object.keys(r.changes).length) Logger.log('有變動的番號 ' + Object.keys(r.changes).join(', ') + '；發出 ' + sendPush_(msgs) + ' 則通知');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 用 Firebase 服務帳戶金鑰換存取權杖（快取 50 分鐘） */
+function fcmAuth_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('fcmTok');
+  if (hit) return JSON.parse(hit);
+  let sa;
+  try { sa = JSON.parse(prop_('FIREBASE_SA')); } catch (e) { throw new Error('FIREBASE_SA 不是完整的金鑰檔內容'); }
+  const b64 = x => Utilities.base64EncodeWebSafe(x).replace(/=+$/, '');
+  const t = Math.floor(Date.now() / 1000);
+  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3600 }));
+  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }
+  });
+  const j = JSON.parse(res.getContentText() || '{}');
+  if (!j.access_token) throw new Error('Firebase 金鑰換不到權杖：' + (j.error_description || j.error || res.getResponseCode()));
+  const out = { t: j.access_token, p: sa.project_id };
+  cache.put('fcmTok', JSON.stringify(out), 3000);
+  return out;
+}
+
+/** msgs：[{key, tk, msg:{title, body, url}}]；裝置已失效的就刪掉登記。回傳成功則數 */
+function sendPush_(msgs) {
+  if (!msgs.length) return 0;
+  const a = fcmAuth_();
+  const url = 'https://fcm.googleapis.com/v1/projects/' + a.p + '/messages:send';
+  const res = UrlFetchApp.fetchAll(msgs.map(x => ({
+    url: url, method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + a.t },
+    payload: JSON.stringify({ message: { token: x.tk, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: x.msg } } })
+  })));
+  const pr = PropertiesService.getScriptProperties();
+  let ok = 0;
+  res.forEach((r, i) => {
+    const c = r.getResponseCode(), t = r.getContentText();
+    if (c === 200) { ok++; return; }
+    Logger.log('通知失敗 ' + c + '：' + t.slice(0, 300));
+    if (c === 404 || /UNREGISTERED|registration token/i.test(t)) pr.deleteProperty(msgs[i].key);
+  });
+  return ok;
+}
+
+/** 在編輯器執行一次：開啟每 15 分鐘檢查，並記下目前的勤務表 */
+function setupPush() {
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'checkChanges') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('checkChanges').timeBased().everyMinutes(15).create();
+  if (!pushCfg_()) Logger.log('注意：FIREBASE_CONFIG、FIREBASE_VAPID、FIREBASE_SA 還沒設好');
+  fcmAuth_();
+  checkChanges();
+  Logger.log('已開啟每 15 分鐘檢查；Firebase 金鑰可以用');
+}
+
+/** 在編輯器執行：發一則測試通知給所有已開啟通知的裝置 */
+function testPush() {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const msgs = Object.keys(all).filter(k => k.indexOf('sub:') === 0).map(k => {
+    const s = JSON.parse(all[k]);
+    return { key: k, tk: s.tk, msg: { title: '勤務月曆測試通知', body: s.no + ' 番，看到這則代表通知開好了', url: './' } };
+  });
+  Logger.log('已登記 ' + msgs.length + ' 台裝置，送出成功 ' + sendPush_(msgs) + ' 則');
+}
+
+if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes, summarize_: summarize_, diffDays_: diffDays_, pushText_: pushText_, pushCfg_: pushCfg_ };
