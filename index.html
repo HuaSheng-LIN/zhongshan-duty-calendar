@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v1.6  2026-12-15  月曆底下加「重新整理」按鈕（重讀勤務表、載入新版網站，停在同一天）
   v1.5  2026-12-15  勤務表更動推播通知；月曆底下顯示網站與 Apps Script 版本
   v1.4  2026-12-12  還沒填人的勤務表日子不顯示黃點
   v1.3  2026-12-12  勤務表下方顯示附記、備註；加上「原始完整Excel」分頁
@@ -97,6 +98,10 @@ h3{font-size:15px;margin:14px 0 6px}
 textarea,input,select{width:100%;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink)}
 textarea{min-height:70px;resize:vertical}
 .hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px dashed var(--line)}
+.foot .hint{margin:0;font-size:12px;text-align:right}
+#refresh{flex:none;min-height:34px;padding:0 12px;border-radius:17px;border:1.5px solid var(--line);background:var(--card);color:var(--mute);font-size:13px;font-weight:700}
+#refresh:disabled{opacity:.6}
 .tl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .tl li{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:8px;align-items:baseline;padding:7px 10px;border-radius:10px;background:var(--bg)}
 .tl time{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -157,7 +162,7 @@ dialog::backdrop{background:#000a}
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--yellow);display:inline-block;box-shadow:0 0 0 1px #0003"></i>有勤務表</span>
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--mute);display:inline-block"></i>有備註</span>
    </div>
-   <p class="hint" id="ver" style="text-align:right;font-size:12px;margin-top:10px"></p>
+   <div class="foot"><button id="refresh" type="button" aria-label="重新整理勤務月曆">↻ 重新整理</button><p class="hint" id="ver"></p></div>
   </section>
   <section class="panel">
    <h2 id="sumT">本月統計</h2>
@@ -195,7 +200,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='1.5',APP_DATE='2026-12-15';
+const APP_VERSION='1.6',APP_DATE='2026-12-15';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -469,6 +474,11 @@ async function pushResub(){if(!mem.push||!mem.push.tk||!mem.code)return;
  if(mem.push.no===mem.me)return;
  try{await pushSub(mem.push.tk,mem.me);mem.push.no=mem.me;save();pushView()}catch(e){toast('通知的番號沒有換成功，請到設定重新開啟通知')}}
 $('#pushBtn').addEventListener('click',()=>{if(pushBusy)return;(mem.push&&mem.push.tk&&Notification.permission==='granted')?pushOff():pushOn()});
+/* 重新整理：放在月曆底下、離日期格遠一點；按了先問新版網站，再重新載入並停在同一天 */
+$('#refresh').addEventListener('click',async e=>{const b=e.currentTarget;if(b.disabled)return;b.disabled=true;b.textContent='更新中…';
+ try{if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg)await Promise.race([reg.update(),new Promise(r=>setTimeout(r,4000))])}}catch(x){}
+ try{history.replaceState(null,'',location.pathname+location.search+'#'+sel)}catch(x){}
+ location.reload()});
 /* 點通知打開時跳到那一天 */
 function openDay(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k||''))return;sel=k;view=parse(k);view.setDate(1);render()}
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.day)openDay(e.data.day)});
