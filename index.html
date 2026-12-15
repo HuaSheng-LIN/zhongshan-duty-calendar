@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v1.7  2026-12-15  同一天有「上」加「救／宿」或「08下勤」時，標記改成並排、格子不再切字
   v1.6  2026-12-15  月曆底下加「重新整理」按鈕（重讀勤務表、載入新版網站，停在同一天）
   v1.5  2026-12-15  勤務表更動推播通知；月曆底下顯示網站與 Apps Script 版本
   v1.4  2026-12-12  還沒填人的勤務表日子不顯示黃點
@@ -65,7 +66,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .wk,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .wk div{text-align:center;font-size:13px;color:var(--mute);padding:4px 0 6px}
 .wk div:first-child,.wk div:last-child{color:var(--redink)}
-.d{position:relative;aspect-ratio:1/1.18;border-radius:12px;border:1.5px solid transparent;background:light-dark(#f3f2f0,#232328);padding:5px 4px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;overflow:hidden}
+.d{position:relative;aspect-ratio:1/1.18;border-radius:12px;border:1.5px solid transparent;background:light-dark(#f3f2f0,#232328);padding:5px 4px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;overflow:visible}
 .d .n{font:700 17px/1.1 "Noto Sans TC",sans-serif}
 .d.blank{background:transparent;pointer-events:none}
 .d.today{border-color:var(--ink)}
@@ -75,11 +76,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .st{font-size:13px;font-weight:700;border-radius:6px;padding:0 6px;line-height:20px}
 .nb{font-size:12px;font-weight:700;border-radius:6px;padding:0 5px;line-height:18px;color:#fff}
 .nb.ems{background:var(--ems)}.nb.watch{background:var(--watch)}
-.end{font-size:11px;color:var(--mute);line-height:1.2}
+.tg{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;max-width:100%}
+.end{font-size:11px;color:var(--mute);line-height:1.2;white-space:nowrap}
 .dots{position:absolute;right:5px;top:6px;display:flex;gap:3px}
 .dots i{width:6px;height:6px;border-radius:3px;background:var(--mute);display:block}
 .dots i.tb{background:var(--yellow);box-shadow:0 0 0 1px #0003}
-@media(max-width:420px){.d .n{font-size:15px}.st{font-size:12px;padding:0 4px;line-height:18px}.nb{font-size:11px;padding:0 3px}.end{font-size:10px}.grid,.wk{gap:3px}.d{border-radius:9px}}
+@media(max-width:420px){.d .n{font-size:15px}.st{font-size:12px;padding:0 3px;line-height:18px}.nb{font-size:11px;padding:0 2px}.tg{gap:1px}.end{font-size:10px;letter-spacing:-.3px}.grid,.wk{gap:3px}.d{border-radius:9px;padding:5px 2px 4px}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:10px}
 .legend span{display:flex;align-items:center;gap:5px}
 .sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
@@ -200,7 +202,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='1.6',APP_DATE='2026-12-15';
+const APP_VERSION='1.7',APP_DATE='2026-12-15';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -310,8 +312,8 @@ function render(){
   const tb=tableFor(k);
   h+=`<button class="${cls}" data-k="${k}" aria-label="${m+1}月${i}日 ${v.s==='work'?'上班':v.s==='off'?'休假':'未標記'}${v.n?' '+NIGHT[v.n]:''}">
    <span class="dots">${tb?'<i class="tb"></i>':''}${v.note?'<i></i>':''}</span>
-   <span class="n">${i}</span>${v.s?`<span class="st">${v.s==='work'?'上':'休'}</span>`:''}
-   ${v.n?`<span class="nb ${v.n}">${v.n==='ems'?'救':'宿'}</span>`:''}${pv.n?'<span class="end">08下勤</span>':''}</button>`}
+   <span class="n">${i}</span>${v.s||v.n?`<span class="tg">${v.s?`<span class="st">${v.s==='work'?'上':'休'}</span>`:''}${v.n?`<span class="nb ${v.n}">${v.n==='ems'?'救':'宿'}</span>`:''}</span>`:''}
+   ${pv.n?'<span class="end">08下勤</span>':''}</button>`}
  $('#grid').innerHTML=h;
  $('#sumT').textContent=`${m+1}月統計`;
  $('#sum').innerHTML=`<div class="s1"><b>${cnt.work}</b><small>上班</small></div><div class="s2"><b>${cnt.off}</b><small>休假</small></div><div class="s3"><b>${cnt.ems}</b><small>夜救</small></div><div class="s4"><b>${cnt.watch}</b><small>值宿</small></div>`;
