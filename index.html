@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.0  2026-12-17  2027 起照輪休表自動標上班、公假、值宿、夜救；自己改要確認、可改回；預排中；今明摘要；勤務表和輪休表對不上提醒；統計多公假
   v1.7  2026-12-15  同一天有「上」加「救／宿」或「08下勤」時，標記改成並排、格子不再切字
   v1.6  2026-12-15  月曆底下加「重新整理」按鈕（重讀勤務表、載入新版網站，停在同一天）
   v1.5  2026-12-15  勤務表更動推播通知；月曆底下顯示網站與 Apps Script 版本
@@ -36,7 +37,8 @@
 --bg:light-dark(#f4f2ee,#121214);--card:light-dark(#fff,#1d1d21);--ink:light-dark(#1d1f24,#eeeef0);--mute:light-dark(#6a6e78,#a2a6b0);
 --line:light-dark(#e3e0da,#2e2f35);--red:#b3191f;--red2:light-dark(#fbe4e2,#3a1517);--redink:light-dark(#9c1218,#ff9c95);
 --off:light-dark(#dff3ee,#12302a);--offink:light-dark(#11685a,#7fdcc6);--ems:light-dark(#1d5fd1,#6ea3ff);--emsbg:light-dark(#e3ecfc,#16264a);
---watch:light-dark(#6b3fb8,#b99bf5);--watchbg:light-dark(#ede5fb,#2a1d45);--yellow:#ffd23f}
+--watch:light-dark(#6b3fb8,#b99bf5);--watchbg:light-dark(#ede5fb,#2a1d45);--yellow:#ffd23f;
+--pub:light-dark(#9a5b00,#ffc66b);--pubbg:light-dark(#fff0d4,#3a2a0c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
@@ -62,7 +64,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .brush button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}
 .brush .lab{font-size:13px;color:var(--mute);align-self:center;padding-right:4px;flex:none}
 .sw{width:12px;height:12px;border-radius:4px;display:inline-block}
-.sw.work{background:var(--red)}.sw.off{background:var(--offink)}.sw.ems{background:var(--ems)}.sw.watch{background:var(--watch)}.sw.clr{background:transparent;border:2px dashed var(--mute)}
+.sw.work{background:var(--red)}.sw.off{background:var(--offink)}.sw.ems{background:var(--ems)}.sw.watch{background:var(--watch)}.sw.pub{background:var(--pub)}.sw.clr{background:transparent;border:2px dashed var(--mute)}
 .wk,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .wk div{text-align:center;font-size:13px;color:var(--mute);padding:4px 0 6px}
 .wk div:first-child,.wk div:last-child{color:var(--redink)}
@@ -73,6 +75,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .d.sel{box-shadow:0 0 0 3px var(--ems)}
 .d.work{background:var(--red2)}.d.work .st{background:var(--red);color:#fff}
 .d.off{background:var(--off)}.d.off .st{background:var(--offink);color:light-dark(#fff,#0b1f1b)}
+.d.pub{background:var(--pubbg)}.d.pub .st{background:var(--pub);color:light-dark(#fff,#2a1b00)}
+.d.own::before{content:'✎';position:absolute;left:5px;top:3px;font-size:11px;line-height:1;color:var(--mute)}
+.d.pre{opacity:.55}
 .st{font-size:13px;font-weight:700;border-radius:6px;padding:0 6px;line-height:20px}
 .nb{font-size:12px;font-weight:700;border-radius:6px;padding:0 5px;line-height:18px;color:#fff}
 .nb.ems{background:var(--ems)}.nb.watch{background:var(--watch)}
@@ -84,11 +89,11 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 @media(max-width:420px){.d .n{font-size:15px}.st{font-size:12px;padding:0 3px;line-height:18px}.nb{font-size:11px;padding:0 2px}.tg{gap:1px}.end{font-size:10px;letter-spacing:-.3px}.grid,.wk{gap:3px}.d{border-radius:9px;padding:5px 2px 4px}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:10px}
 .legend span{display:flex;align-items:center;gap:5px}
-.sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.sum div{border-radius:14px;padding:10px 8px;text-align:center}
+.sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.sum div{border-radius:14px;padding:10px 4px;text-align:center}
 .sum b{display:block;font:900 clamp(24px,6vw,32px)/1.1 "Noto Sans TC",sans-serif}
 .sum small{font-size:13px}
-.s1{background:var(--red2);color:var(--redink)}.s2{background:var(--off);color:var(--offink)}.s3{background:var(--emsbg);color:var(--ems)}.s4{background:var(--watchbg);color:var(--watch)}
+.s1{background:var(--red2);color:var(--redink)}.s2{background:var(--off);color:var(--offink)}.s3{background:var(--emsbg);color:var(--ems)}.s4{background:var(--watchbg);color:var(--watch)}.s5{background:var(--pubbg);color:var(--pub)}
 h2{font:700 20px/1.2 "Noto Sans TC",sans-serif;margin:2px 0 10px}
 h3{font-size:15px;margin:14px 0 6px}
 .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -130,6 +135,15 @@ dialog::backdrop{background:#000a}
 .empty{color:var(--mute);font-size:14px;padding:6px 0}
 .hello{flex-basis:100%;font-size:15px;font-weight:700;opacity:.95}
 .hello button{all:unset;cursor:pointer;text-decoration:underline}
+.tm{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:14px;margin-top:-4px}
+.tm button{border:0;background:#ffffff26;color:#fff;border-radius:10px;padding:4px 10px;font-weight:700;min-height:32px}
+.tm button:hover{background:#ffffff3d}
+.mnav h1 small{font:700 12px/1 "Noto Sans TC",sans-serif;background:var(--yellow);color:#1d1f24;border-radius:6px;padding:3px 6px;vertical-align:middle;margin-left:6px}
+.warn{background:light-dark(#fdecea,#3a1517);color:var(--redink);border-radius:12px;padding:8px 10px;font-size:14px;font-weight:700;margin:8px 0 0}
+.ownbox{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:8px 10px;margin:8px 0 0;font-size:14px}
+.ownbox button{min-height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);font-weight:700;padding:0 10px}
+.sheet{font-size:14px;color:var(--mute);margin:-4px 0 8px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
 .who{display:block;white-space:nowrap}
 </style>
 </head>
@@ -140,6 +154,7 @@ dialog::backdrop{background:#000a}
  <button class="pill" id="todayBtn">今天</button>
  <button class="ic" id="setBtn" aria-label="設定">⚙</button>
  <div class="hello" id="hello"></div>
+ <div class="tm" id="tm"></div>
 </div></header>
 
 <main class="wrap">
@@ -160,16 +175,17 @@ dialog::backdrop{background:#000a}
    <div class="grid" id="grid"></div>
    <div class="legend">
     <span><span class="sw work"></span>上＝上班</span><span><span class="sw off"></span>休＝休假</span>
-    <span><span class="sw ems"></span>救＝夜救</span><span><span class="sw watch"></span>宿＝值宿</span>
+    <span><span class="sw pub"></span>公＝公假</span><span><span class="sw ems"></span>救＝夜救</span><span><span class="sw watch"></span>宿＝值宿</span>
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--yellow);display:inline-block;box-shadow:0 0 0 1px #0003"></i>有勤務表</span>
     <span><i style="width:8px;height:8px;border-radius:4px;background:var(--mute);display:inline-block"></i>有備註</span>
+    <span>✎＝自己改過</span>
    </div>
    <div class="foot"><button id="refresh" type="button" aria-label="重新整理勤務月曆">↻ 重新整理</button><p class="hint" id="ver"></p></div>
   </section>
   <section class="panel">
    <h2 id="sumT">本月統計</h2>
    <div class="sum" id="sum"></div>
-   <p class="hint">只算你自己標記的日子；沒標的日子不算休假。夜救、值宿是 22:00 到翌日 08:00。</p>
+   <p class="hint" id="sumH">只算你自己標記的日子；沒標的日子不算休假。夜救、值宿是 22:00 到翌日 08:00。</p>
   </section>
  </div>
  <aside class="side panel" id="day" aria-live="polite"></aside>
@@ -198,11 +214,17 @@ dialog::backdrop{background:#000a}
  <button class="btn" id="wipeBtn" style="width:100%;color:var(--redink)">清除這支手機上的所有標記</button>
 </dialog>
 
+<dialog id="cfDlg" aria-labelledby="cfH">
+ <h2 id="cfH">跟輪休表不一樣</h2>
+ <p id="cfT" style="margin:0 0 14px;line-height:1.7"></p>
+ <div class="row"><button class="btn" id="cfNo">取消</button><button class="btn pri" id="cfYes">確定修改</button></div>
+</dialog>
+
 <div class="toast" id="toast" role="status"><span id="toastT"></span><button id="undoBtn">復原</button></div>
 
 <script>
 {
-const APP_VERSION='1.7',APP_DATE='2026-12-15';
+const APP_VERSION='2.0',APP_DATE='2026-12-17';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -218,15 +240,48 @@ let mem={v:1,me:null,code:null,days:{},push:null};
 function load(){try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&r.days)mem={v:1,me:r.me??null,code:r.code??null,days:r.days,push:r.push||null}}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(mem));return true}catch(e){toast('這個瀏覽器無法儲存，關掉後標記會消失');return false}}
 const get=k=>mem.days[k]||{};
-function put(k,v){const c={};if(v.s)c.s=v.s;if(v.n)c.n=v.n;if(v.note&&v.note.trim())c.note=v.note.trim();
+function put(k,v){const c={};if(v.s)c.s=v.s;if(v.n)c.n=v.n;if(v.o){c.o=1;c.b=v.b}if(v.note&&v.note.trim())c.note=v.note.trim();
  if(Object.keys(c).length)mem.days[k]=c;else delete mem.days[k]}
 /* 規則：上班/休假二選一；夜救/值宿二選一，且一定是上班日；休假會清掉夜間勤務 */
-function apply(k,b){const d={...get(k)};
- if(b==='work')d.s=d.s==='work'&&!d.n?null:'work';
+function toggle(d,b){d={...d};
+ if(b==='work'){d.s=d.s==='work'&&!d.n?null:'work';d.n=d.s?d.n:null}
  else if(b==='off'){d.s=d.s==='off'?null:'off';d.n=null}
  else if(b==='ems'||b==='watch'){if(d.n===b)d.n=null;else{d.n=b;d.s='work'}}
  else if(b==='clear'){d.s=null;d.n=null}
- put(k,d)}
+ return d}
+function apply(k,b){put(k,toggle(get(k),b))}
+
+/* ---------- 2027 起：輪休表（只有自己番號的那一列） ---------- */
+/* 代碼：w 上班、p 公假、o 休；後面加 s＝值宿、e＝夜救 */
+let leave={},warn={},FROM='2027-01-01';
+function loadLeave(){try{const c=JSON.parse(localStorage.getItem(KEY+'.leave')||'null');if(c&&c.from)FROM=c.from;if(c&&c.no===mem.me){leave=c.leave||{};warn=c.warn||{}}}catch(e){}}
+function saveLeave(){try{localStorage.setItem(KEY+'.leave',JSON.stringify({no:mem.me,from:FROM,leave,warn}))}catch(e){}}
+const L2V=c=>({s:c[0]==='w'?'work':c[0]==='p'?'pub':'off',n:c[1]==='s'?'watch':c[1]==='e'?'ems':null});
+const sheetOf=k=>k>=FROM&&leave[k]?leave[k]:'';
+const sameV=(a,b)=>(a.s||null)===(b.s||null)&&(a.n||null)===(b.n||null);
+const vLabel=v=>v.n?NIGHT[v.n]:{work:'上班',pub:'公假',off:'休假'}[v.s]||'空白（不標）';
+/* 這天實際顯示的：輪休表為主；自己改過、而且輪休表之後沒再改，才用自己的 */
+function eff(k){const c=sheetOf(k),o=get(k);if(!c)return o;const b=L2V(c);
+ if(o.o&&o.b===c)return{s:o.s||null,n:o.n||null,note:o.note,own:1,b};
+ return{s:b.s,n:b.n,note:o.note,sheet:1,b}}
+/* 輪休表改過的日子：自己的修改作廢，照輪休表 */
+function tidy(){let ch=0;for(const[k,o]of Object.entries(mem.days)){if(o.o&&k>=FROM&&leave[k]&&o.b!==leave[k]){put(k,{note:o.note});ch=1}}if(ch)save()}
+const isPre=k=>{const t=new Date(),n=new Date(t.getFullYear(),t.getMonth()+1,1);return k>=FROM&&t.getDate()>=15&&k.slice(0,7)===`${n.getFullYear()}-${p2(n.getMonth()+1)}`};
+/* 把某天改成按鈕 b 的結果；跟輪休表不同時要先問 */
+function plan(k,b){const c=sheetOf(k);if(!c)return{run:()=>apply(k,b),ask:''};
+ const e=eff(k);
+ if(b==='clear')return{run:()=>put(k,{note:e.note}),ask:''};
+ const nv=toggle({s:e.s,n:e.n},b);
+ if(sameV(nv,e.b))return{run:()=>put(k,{note:e.note}),ask:''};
+ const d=parse(k);
+ return{run:()=>put(k,{s:nv.s,n:nv.n,note:e.note,o:1,b:c}),ask:`輪休表上 ${d.getMonth()+1}/${d.getDate()} 是：${vLabel(e.b)}。你要改成：${vLabel(nv)}。改了以後月曆會跟輪休表不一樣，確定要改嗎？`}}
+function ask(t){return new Promise(ok=>{const g=$('#cfDlg');$('#cfT').textContent=t;let ans=false;
+ $('#cfYes').onclick=()=>{ans=true;g.close()};$('#cfNo').onclick=()=>g.close();
+ g.onclose=()=>{$('#cfYes').onclick=$('#cfNo').onclick=g.onclose=null;ok(ans)};g.showModal()})}
+let brushOk=false;
+async function act(k,b,inBrush){const pl=plan(k,b);
+ if(pl.ask&&!(inBrush&&brushOk)){const y=await ask(pl.ask);if(!y)return false;if(inBrush)brushOk=true}
+ snapshot();pl.run();save();return true}
 
 /* ---------- 當日勤務表 ---------- */
 /* 正式上線時：把 DUTY_URL 設成分隊勤務表的資料網址（番號與姓名，要通關碼）。沒設定時用範例資料。 */
@@ -270,8 +325,11 @@ async function loadDuty(){
  const cached=useCache();
  if(!mem.code){dutyState=cached!=null?'cached':'nocode';render();return}
  dutyState=cached!=null?'cached':'loading';render();
- try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}`);
-  if(j&&j.ok&&j.days){duty=norm(j.days);names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
+ try{const asked=mem.me;const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}${asked?'&no='+asked:''}`);
+  if(j&&j.ok&&j.days){duty=norm(j.days);
+   if(j.from)FROM=j.from;
+   if(Array.isArray(j.lr)&&asked===mem.me){const[a,b]=j.lr;for(const o of[leave,warn])for(const k of Object.keys(o))if(k>=a&&k<=b)delete o[k];Object.assign(leave,j.leave||{});Object.assign(warn,j.warn||{});tidy()}
+   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -298,25 +356,31 @@ const isNight=h=>Number(h)>=22||Number(h)<8;
 
 /* ---------- 畫面 ---------- */
 let view=new Date();view.setDate(1);let sel=ymd(new Date()),brush=null,undo=null;
+function dayWord(k){const v=eff(k);if(v.n)return NIGHT[v.n];if(v.s)return{work:'上班',pub:'公假',off:'休假'}[v.s];return eff(addDays(k,-1)).n?'08下勤':''}
 function render(){
+ const tk=ymd(new Date()),mk=addDays(tk,1),tw=dayWord(tk),mw=dayWord(mk);
+ $('#tm').innerHTML=tw||mw?`<button data-go="${tk}">今天 ${esc(tw||'沒標記')}</button><span aria-hidden="true">｜</span><button data-go="${mk}">明天 ${esc(mw||'沒標記')}</button>`:'';
  $('#ver').textContent=`網站 v${APP_VERSION}（${APP_DATE}）`+(DUTY_URL&&dutySV?`｜Apps Script ${/^\d/.test(dutySV)?'v'+dutySV:dutySV}`:'');
  const y=view.getFullYear(),m=view.getMonth();
- $('#mt').textContent=`${y}年${m+1}月`;
+ $('#mt').innerHTML=`${y}年${m+1}月${isPre(`${y}-${p2(m+1)}-01`)?'<small>預排中</small>':''}`;
  $('#hello').innerHTML=mem.me?`您好，${esc(meLabel(mem.me))}`:'<button id="helloSet">還沒選番號，點這裡設定</button>';
  const first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),today=ymd(new Date());
  let h='';for(let i=0;i<first;i++)h+='<div class="d blank"></div>';
- const cnt={work:0,off:0,ems:0,watch:0};
- for(let i=1;i<=days;i++){const k=`${y}-${p2(m+1)}-${p2(i)}`,v=get(k),pv=get(addDays(k,-1));
-  if(v.s)cnt[v.s]++;if(v.n)cnt[v.n]++;
-  const cls=['d',v.s||'',k===today?'today':'',k===sel?'sel':''].join(' ');
+ const cnt={work:0,off:0,pub:0,ems:0,watch:0};let sheetM=false;
+ for(let i=1;i<=days;i++){const k=`${y}-${p2(m+1)}-${p2(i)}`,v=eff(k),pv=eff(addDays(k,-1));
+  if(v.s)cnt[v.s]++;if(v.n)cnt[v.n]++;if(v.sheet||v.own)sheetM=true;
+  /* 輪休表上的休假不標「休」，只有自己改成休假才標 */
+  const st=v.s==='work'?'上':v.s==='pub'?'公':v.s==='off'&&!v.sheet?'休':'';
+  const cls=['d',st?v.s:'',v.own?'own':'',isPre(k)?'pre':'',k===today?'today':'',k===sel?'sel':''].join(' ');
   const tb=tableFor(k);
-  h+=`<button class="${cls}" data-k="${k}" aria-label="${m+1}月${i}日 ${v.s==='work'?'上班':v.s==='off'?'休假':'未標記'}${v.n?' '+NIGHT[v.n]:''}">
+  h+=`<button class="${cls}" data-k="${k}" aria-label="${m+1}月${i}日 ${v.s?vLabel({s:v.s}):'未標記'}${v.n?' '+NIGHT[v.n]:''}${v.own?' 自己改過':''}">
    <span class="dots">${tb?'<i class="tb"></i>':''}${v.note?'<i></i>':''}</span>
-   <span class="n">${i}</span>${v.s||v.n?`<span class="tg">${v.s?`<span class="st">${v.s==='work'?'上':'休'}</span>`:''}${v.n?`<span class="nb ${v.n}">${v.n==='ems'?'救':'宿'}</span>`:''}</span>`:''}
+   <span class="n">${i}</span>${st||v.n?`<span class="tg">${st?`<span class="st">${st}</span>`:''}${v.n?`<span class="nb ${v.n}">${v.n==='ems'?'救':'宿'}</span>`:''}</span>`:''}
    ${pv.n?'<span class="end">08下勤</span>':''}</button>`}
  $('#grid').innerHTML=h;
  $('#sumT').textContent=`${m+1}月統計`;
- $('#sum').innerHTML=`<div class="s1"><b>${cnt.work}</b><small>上班</small></div><div class="s2"><b>${cnt.off}</b><small>休假</small></div><div class="s3"><b>${cnt.ems}</b><small>夜救</small></div><div class="s4"><b>${cnt.watch}</b><small>值宿</small></div>`;
+ $('#sum').innerHTML=`<div class="s1"><b>${cnt.work}</b><small>上班</small></div><div class="s2"><b>${cnt.off}</b><small>休假</small></div><div class="s5"><b>${cnt.pub}</b><small>公假</small></div><div class="s3"><b>${cnt.ems}</b><small>夜救</small></div><div class="s4"><b>${cnt.watch}</b><small>值宿</small></div>`;
+ $('#sumH').textContent=sheetM?'照輪休表算，自己改過的日子用你改的。休假是輪休表上的 ○、※、補、兵、育等，不含公假。夜救、值宿是 22:00 到翌日 08:00。':'只算你自己標記的日子；沒標的日子不算休假。夜救、值宿是 22:00 到翌日 08:00。';
  renderDay();
 }
 let tab='mine';
@@ -346,11 +410,14 @@ function xlsView(k){const dl=daily[k];
  <a class="btn" style="display:block;text-align:center;margin-top:8px;text-decoration:none" href="${esc(dl.url)}" target="_blank" rel="noopener">在 Google 雲端硬碟開啟</a>
  <p class="hint">要能開啟雲端硬碟的這份檔案才看得到；看不到時請向分隊確認檔案的分享設定。</p>`}
 function renderDay(){
- const k=sel,v=get(k),d=parse(k),tb=tableFor(k),no=mem.me;
+ const k=sel,v=eff(k),d=parse(k),tb=tableFor(k),no=mem.me,pv=eff(addDays(k,-1));
  let h=`<h2>${d.getMonth()+1}月${d.getDate()}日（${WD[d.getDay()]}）</h2>
+ ${v.b?`<p class="sheet">輪休表：${esc(vLabel(v.b))}${isPre(k)?'（預排中，月底封關前可能還會改）':''}</p>`:''}
+ ${warn[k]&&k>=FROM?`<p class="warn">⚠ 勤務表與輪休表不同：${esc(warn[k])}</p>`:''}
  <div class="seg"><button class="work" data-s="work" aria-pressed="${v.s==='work'}">上班</button><button class="off" data-s="off" aria-pressed="${v.s==='off'}">休假</button>
  <button class="ems" data-s="ems" aria-pressed="${v.n==='ems'}">🚑 夜救</button><button class="watch" data-s="watch" aria-pressed="${v.n==='watch'}">值宿</button></div>
- ${get(addDays(k,-1)).n?`<p class="hint">前一天${NIGHT[get(addDays(k,-1)).n]}，今天 08:00 下勤。</p>`:''}
+ ${v.own?`<div class="ownbox"><span>✎ 你自己改過這天（輪休表是：${esc(vLabel(v.b))}）</span><button id="revert">改回輪休表</button></div>`:''}
+ ${pv.n?`<p class="hint">前一天${NIGHT[pv.n]}，今天 08:00 下勤。</p>`:''}
  <h3>備註</h3><textarea id="note" placeholder="例如：換班、訓練、請假事由">${esc(v.note)}</textarea>
  <h3>當天勤務表 ${tb&&dutyIsSample?'<span class="tag">範例資料</span>':''}</h3>`;
  const msg={nocode:'先到右上角「⚙ 設定」輸入分隊通關碼，才看得到勤務表。',badcode:'分隊通關碼不對，請到「⚙ 設定」重新輸入。',loading:'勤務表讀取中…',error:'勤務表暫時讀不到，請確認網路後再開一次。'+(dutyErr?'（'+esc(dutyErr)+'）':'')}[dutyState];
@@ -369,7 +436,7 @@ function renderDay(){
     if(r.out.length)h+=`<ul class="tl">${r.out.map(x=>`<li><time>${hh(x.from)}–${hh(x.to)}</time><span class="${isNight(x.from)&&x.c==='緊急救護'?'ems':isNight(x.from)&&x.c==='值班'?'watch':''}">${esc(x.c)}${x.mates.length?`<small style="color:var(--mute);font-weight:500">　搭 ${x.mates.map(m=>esc(meLabel(m))).join('、')}</small>`:''}</span></li>`).join('')}</ul>`;
     if(!r.leave.length&&!r.out.length)h+=`<p class="empty">這天的勤務表沒有排 ${esc(meLabel(no))}。</p>`;
     const sug=r.out.length?{s:'work',n:r.n}:r.leave.includes('輪休')||r.leave.includes('補休')?{s:'off',n:null}:null;
-    if(sug&&(sug.s!==v.s||(sug.n||null)!==(v.n||null)))h+=`<button class="btn" id="fill" style="width:100%;margin-top:10px" data-fs="${sug.s}" data-fn="${sug.n||''}">照勤務表標記：${sug.s==='work'?'上班':'休假'}${sug.n?'＋'+NIGHT[sug.n]:''}</button>`;
+    if(sug&&k<FROM&&(sug.s!==v.s||(sug.n||null)!==(v.n||null)))h+=`<button class="btn" id="fill" style="width:100%;margin-top:10px" data-fs="${sug.s}" data-fn="${sug.n||''}">照勤務表標記：${sug.s==='work'?'上班':'休假'}${sug.n?'＋'+NIGHT[sug.n]:''}</button>`;
    }
   }else{
    h+=`<div class="scroll"><table><thead><tr><th>時段</th>${tb.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tb.slots.map(s=>`<tr><td>${esc(s.t)}</td>${tb.cols.map(c=>`<td>${(s.a[c]||[]).map(x=>x===no?`<span class="who"><span class="tag">${esc(who(x))}</span></span>`:`<span class="who">${esc(who(x))}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
@@ -386,16 +453,17 @@ function renderDay(){
 function toast(t,canUndo){$('#toastT').textContent=t;$('#undoBtn').style.display=canUndo?'':'none';const el=$('#toast');el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),3500)}
 function snapshot(){undo=JSON.stringify(mem.days)}
 $('#undoBtn').addEventListener('click',()=>{if(undo){mem.days=JSON.parse(undo);undo=null;save();render();toast('已復原')}});
-$('#grid').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;const k=b.dataset.k;
- if(brush){snapshot();apply(k,brush);save()}
+$('#grid').addEventListener('click',async e=>{const b=e.target.closest('[data-k]');if(!b)return;const k=b.dataset.k;
+ if(brush)await act(k,brush,true);
  sel=k;render();
  if(!brush&&matchMedia('(max-width:899px)').matches)$('#day').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'})});
 document.querySelector('.brush').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(!b)return;
- brush=brush===b.dataset.b?null:b.dataset.b;
+ brush=brush===b.dataset.b?null:b.dataset.b;brushOk=false;
  document.querySelectorAll('[data-b]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.b===brush));
  $('#brushHint').textContent=brush?`標記中：點日期就會標成「${{work:'上班',off:'休假',ems:'夜救',watch:'值宿',clear:'清除'}[brush]}」，再點一次同一個按鈕結束。`:'點日期看當天；先選上面的標記，再連續點日期可以一次標好。'});
-$('#day').addEventListener('click',e=>{const s=e.target.closest('[data-s]'),t=e.target.closest('[data-tab]'),f=e.target.closest('#fill');
- if(s){snapshot();apply(sel,s.dataset.s);save();render()}
+$('#day').addEventListener('click',async e=>{const s=e.target.closest('[data-s]'),t=e.target.closest('[data-tab]'),f=e.target.closest('#fill'),rv=e.target.closest('#revert');
+ if(s){if(await act(sel,s.dataset.s))render()}
+ if(rv){snapshot();put(sel,{note:get(sel).note});save();render();toast('已改回輪休表',true)}
  if(t){tab=t.dataset.tab;renderDay()}
  if(f){snapshot();put(sel,{...get(sel),s:f.dataset.fs,n:f.dataset.fn||null});save();render();toast('已照勤務表標記',true)}});
 $('#day').addEventListener('input',e=>{if(e.target.id==='note'){put(sel,{...get(sel),note:e.target.value});save();
@@ -416,11 +484,13 @@ function fillNo(){$('#myNo').innerHTML='<option value="">還沒選</option>'+Arr
 fillNo();
 $('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();for(const d in dailyAt)delete dailyAt[d];for(const d in daily)if(typeof daily[d]!=='object')delete daily[d];toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
 $('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
+$('#tm').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;openDay(b.dataset.go);
+ if(matchMedia('(max-width:899px)').matches)$('#day').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'})});
 function dutyInfo(){const st={ok:'剛剛已更新',cached:'用上次存的',badcode:'通關碼不對',error:'讀不到',loading:'讀取中',nocode:'還沒輸入通關碼',sample:'範例資料'}[dutyState]||dutyState;
  $('#dutyInfo').textContent=`勤務表狀態：${st}${dutyV?'（v'+dutyV+'）':''}，${Object.keys(duty).length} 天，姓名 ${Object.keys(names).length} 人`}
 $('#setBtn').addEventListener('click',()=>{fillNo();dutyInfo();pushView();$('#myNo').value=mem.me||'';$('#code').value=mem.code||'';$('#bk').value='';dlg.showModal()});
 dlg.addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target===dlg)dlg.close()});
-$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();render();pushResub();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
+$('#myNo').addEventListener('change',e=>{mem.me=e.target.value?Number(e.target.value):null;save();leave={};warn={};saveLeave();render();pushResub();loadDuty();toast(mem.me?`已設定為 ${meLabel(mem.me)}`:'已取消番號')});
 $('#expBtn').addEventListener('click',async()=>{const code='ZSCAL1:'+btoa(unescape(encodeURIComponent(JSON.stringify({v:1,me:mem.me,days:mem.days}))));$('#bk').value=code;
  try{await navigator.clipboard.writeText(code);toast('備份碼已複製，可以貼到 LINE 記事本或備忘錄保存')}catch(e){$('#bk').select();toast('請手動複製下方的備份碼')}});
 $('#impBtn').addEventListener('click',()=>{const t=$('#bk').value.trim();
@@ -439,13 +509,13 @@ let pushBusy=false;
 function pushView(){const i=$('#pushInfo'),b=$('#pushBtn');let t='',btn='開啟通知',dis=false;
  const on=mem.push&&mem.push.tk&&pushOk()&&Notification.permission==='granted';
  if(!DUTY_URL){t='範例模式沒有通知。';dis=true}
- else if(on){t=`已開啟：${meLabel(mem.push.no)}的時段有變動時會通知你（每 15 分鐘檢查一次）。`;btn='關閉通知'}
+ else if(on){t=`已開啟：${meLabel(mem.push.no)}的時段或輪休表有變動時會通知你（每 15 分鐘檢查一次），前一晚 8 點提醒明天上班。`;btn='關閉通知'}
  else if(!mem.code){t='先輸入上方的分隊通關碼。';dis=true}
  else if(!mem.me){t='先選上方的番號，才知道要通知你哪些時段。';dis=true}
  else if(isIOS&&!standalone()){t='iPhone 要先把這個 App 加到主畫面（iOS 16.4 以上），再從主畫面打開，才能開通知。';dis=true}
  else if(!pushOk()){t='這支手機的瀏覽器不支援通知。';dis=true}
  else if(Notification.permission==='denied'){t='通知被關掉了，請到手機設定裡允許這個 App 的通知，再回來按開啟。';dis=true}
- else t='你的時段有變動，或之後的勤務表排出來時，會通知你。';
+ else t='勤務表排出來、你的時段或輪休表有變動時會通知你；前一晚 8 點也會提醒明天上班。';
  if(pushBusy){btn='設定中…';dis=true}
  i.textContent=t;b.textContent=btn;b.disabled=dis}
 async function fbToken(){
@@ -488,7 +558,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
 /* 加到主畫面後可離線開啟（只在正式網址有效） */
 if('serviceWorker' in navigator&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 
-load();if(/^#\d{4}-\d{2}-\d{2}$/.test(location.hash)){const k=location.hash.slice(1);sel=k;view=parse(k);view.setDate(1);history.replaceState(null,'',location.pathname+location.search)}
+load();loadLeave();if(/^#\d{4}-\d{2}-\d{2}$/.test(location.hash)){const k=location.hash.slice(1);sel=k;view=parse(k);view.setDate(1);history.replaceState(null,'',location.pathname+location.search)}
 render();loadDuty();
 }
 </script>
