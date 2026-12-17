@@ -2,6 +2,7 @@
  * 中山分隊勤務月曆｜勤務表資料
  *
  * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v6.1  2026-12-18  同一天在勤務表分頁出現兩次時，空白的區塊不再蓋掉已填好的（12/18 沒有黃點的原因）
  * v6    2026-12-17  2027 起：上班／值宿／夜救讀「輪休表」，每日勤務改讀「勤務表」資料夾的 xlsx（沒有才用編組表）；
  *                    輪休表改了、勤務表和輪休表對不上都會通知；每晚 20:00 提醒明天上班的人
  * v5.2  2026-12-17  推播改短：一則只講一件事、最多兩行；好幾天有變動合成一則
@@ -31,7 +32,7 @@
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
-const SCRIPT_VERSION = '6';
+const SCRIPT_VERSION = '6.1';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -145,7 +146,10 @@ function parseMonth(v, names) {
       slots.push({ t: Number(tm[1]) + '~' + Number(tm[2]), a: cols.map(o => nums_(v[k][o.c])) });
       if (names) cols.forEach(o => names_(v[k][o.c], names));
     }
-    if (slots.length) days[dm[1] + '-' + dm[2] + '-' + dm[3]] = { cols: cols.map(o => o.l), slots: slots };
+    const key = dm[1] + '-' + dm[2] + '-' + dm[3];
+    const filled = slots.some(s => s.a.some(l => l.length));
+    // 同一天有兩個區塊時（例如先排好的空白表格還留在下面），空白的不能蓋掉已經填好的
+    if (slots.length && (filled || !days[key])) days[key] = { cols: cols.map(o => o.l), slots: slots };
   }
   return days;
 }
