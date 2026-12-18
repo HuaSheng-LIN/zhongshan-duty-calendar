@@ -2,6 +2,7 @@
  * 中山分隊勤務月曆｜勤務表資料
  *
  * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v6.2  2026-12-18  手機使用紀錄：每支手機第一次／最後使用、番號與換番號紀錄、手機型號，寫進維護者雲端硬碟的試算表
  * v6.1  2026-12-18  同一天在勤務表分頁出現兩次時，空白的區塊不再蓋掉已填好的（12/18 沒有黃點的原因）
  * v6    2026-12-17  2027 起：上班／值宿／夜救讀「輪休表」，每日勤務改讀「勤務表」資料夾的 xlsx（沒有才用編組表）；
  *                    輪休表改了、勤務表和輪休表對不上都會通知；每晚 20:00 提醒明天上班的人
@@ -28,11 +29,15 @@
  * 推播通知（選用）：指令碼屬性 FIREBASE_CONFIG、FIREBASE_VAPID、FIREBASE_SA 設好後，執行一次 setupPush，
  * 之後每 15 分鐘比對勤務表，誰的時段有變就只通知誰；每天 20:00 提醒明天上班的人。
  *
+ * 手機使用紀錄：網站每次打開（30 分鐘最多一次、換番號馬上）帶 ?seen=手機代碼 回報，寫進試算表
+ * 「中山分隊勤務月曆｜手機使用紀錄」（指令碼屬性 DEVICE_SHEET_ID，沒有就自動建立；可先執行 setupDeviceLog）。
+ * 只記手機代碼、番號、時間、手機型號（Android 型號代碼、iPhone 只有 iOS 版本）、開啟方式、通知開關、網站版本；不記姓名、位置、IP。
+ *
  * 部署：網頁應用程式，執行身分「我」，存取「所有人」。
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
-const SCRIPT_VERSION = '6.1';
+const SCRIPT_VERSION = '6.2';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -51,6 +56,8 @@ function doGet(e) {
         out = { ok: true, v: 5, sub: addSub_(p.sub, p.no) };
       } else if (p.unsub) {
         out = { ok: true, v: 5, unsub: delSub_(p.unsub) };
+      } else if (p.seen) {
+        out = { ok: true, v: 6, seen: seen_(p) };
       } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''))) {
         out = { ok: true, v: 4, day: p.day, daily: getDaily_(p.day) };
       } else {
@@ -634,6 +641,76 @@ function delSub_(tk) {
   return true;
 }
 
+/* ---------- 手機使用紀錄 ---------- */
+const DEV_SHEET = '手機', DEV_LOG = '番號紀錄';
+const DEV_HEAD = ['手機代碼', '第一次使用', '最後使用', '使用天數', '目前番號', '換番號紀錄', '手機', '開啟方式', '通知', '網站版本'];
+const LOG_HEAD = ['時間', '手機代碼', '原本番號', '改成番號', '手機'];
+/** 只留安全的字，開頭不能是 = + - @（避免被當成公式） */
+function devClean_(s, n) {
+  return String(s || '').replace(/[^\w .\-()\/\u4e00-\u9fff]/g, '').replace(/^[=+\-@\s]+/, '').slice(0, n || 40).trim();
+}
+/** 打開紀錄試算表；沒有就建一份放在維護者的雲端硬碟（有「中山分隊勤務月曆」資料夾就放進去） */
+function devBook_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('DEVICE_SHEET_ID');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* 被刪掉了就重建 */ } }
+  const ss = SpreadsheetApp.create('中山分隊勤務月曆｜手機使用紀錄');
+  ss.setSpreadsheetTimeZone('Asia/Taipei');
+  const a = ss.getSheets()[0].setName(DEV_SHEET), b = ss.insertSheet(DEV_LOG);
+  [[a, DEV_HEAD], [b, LOG_HEAD]].forEach(x => {
+    x[0].getRange(1, 1, x[0].getMaxRows(), x[1].length).setNumberFormat('@');
+    x[0].getRange(1, 1, 1, x[1].length).setValues([x[1]]).setFontWeight('bold');
+    x[0].setFrozenRows(1);
+  });
+  a.getRange(1, 4, a.getMaxRows(), 1).setNumberFormat('0');
+  props.setProperty('DEVICE_SHEET_ID', ss.getId());
+  try {
+    const it = DriveApp.getRootFolder().getFoldersByName('中山分隊勤務月曆');
+    if (it.hasNext()) DriveApp.getFileById(ss.getId()).moveTo(it.next());
+  } catch (e) { Logger.log('紀錄試算表沒搬進資料夾：' + e); }
+  return ss;
+}
+/** ?seen=手機代碼&no=番號&pf=手機&how=開啟方式&nt=通知&ver=網站版本 → 更新「手機」分頁；番號有變記一筆到「番號紀錄」 */
+function seen_(p) {
+  const dev = String(p.seen || '');
+  if (!/^[A-Za-z0-9]{12,40}$/.test(dev)) return false;
+  const n0 = Number(p.no), no = n0 >= 1 && n0 <= 99 ? String(n0) : '還沒選';
+  const pf = devClean_(p.pf, 60), how = devClean_(p.how, 10), nt = devClean_(p.nt, 4), ver = devClean_(p.ver, 10);
+  const lock = LockService.getUserLock(); // 不用 ScriptLock，免得和每 15 分鐘的比對互相等
+  if (!lock.tryLock(10000)) return false;
+  try {
+    const ss = devBook_();
+    const sh = ss.getSheetByName(DEV_SHEET), lg = ss.getSheetByName(DEV_LOG);
+    const now = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm');
+    const mark = now.slice(0, 10).replace(/-/g, '/') + ' ' + (no === '還沒選' ? '取消番號' : no + ' 番');
+    const last = sh.getLastRow();
+    const ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues().map(r => r[0]) : [];
+    const i = ids.indexOf(dev);
+    if (i < 0) {
+      sh.appendRow([dev, now, now, 1, no, no === '還沒選' ? '' : mark, pf, how, nt, ver]);
+      if (no !== '還沒選' && lg) lg.appendRow([now, dev, '（第一次使用）', no, pf]);
+      return true;
+    }
+    const row = i + 2, cur = sh.getRange(row, 1, 1, DEV_HEAD.length).getDisplayValues()[0];
+    let days = Number(cur[3]) || 1, hist = cur[5];
+    if (cur[2].slice(0, 10) !== now.slice(0, 10)) days++;
+    if (cur[4] !== no) {
+      hist = (hist ? hist + '；' : '') + mark;
+      if (lg) lg.appendRow([now, dev, cur[4] || '還沒選', no, pf || cur[6]]);
+    }
+    sh.getRange(row, 3, 1, 8).setValues([[now, days, no, hist, pf || cur[6], how || cur[7], nt || cur[8], ver || cur[9]]]);
+    return true;
+  } finally {
+    lock.releaseLock();
+  }
+}
+/** 在編輯器執行一次：建立（或找到）手機使用紀錄試算表，印出網址 */
+function setupDeviceLog() {
+  const ss = devBook_();
+  const n = Math.max(0, ss.getSheetByName(DEV_SHEET).getLastRow() - 1);
+  Logger.log('手機使用紀錄：' + ss.getUrl() + '（目前 ' + n + ' 支手機）');
+}
+
 /** 一天的勤務表 → {番號: '08–10 值班、22–08 值宿'}；22:00–08:00 的緊急救護算夜救、值班算值宿 */
 function summarize_(day) {
   const pad = n => ('0' + n).slice(-2);
@@ -886,4 +963,4 @@ function test2027() {
   Logger.log('勤務表資料夾：' + Object.keys(dp).length + ' 天（' + Object.keys(dp).sort().slice(0, 1).concat(Object.keys(dp).sort().slice(-1)).join(' 到 ') + '），這次更新 ' + ch.length + ' 天');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes, summarize_: summarize_, diffDays_: diffDays_, pushText_: pushText_, pushCfg_: pushCfg_, changeCount_: changeCount_ };
+if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes, summarize_: summarize_, diffDays_: diffDays_, pushText_: pushText_, pushCfg_: pushCfg_, changeCount_: changeCount_, seen_: seen_, devClean_: devClean_ };

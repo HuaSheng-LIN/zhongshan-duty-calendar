@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.1  2026-12-18  每支手機產生自己的隨機代碼，打開時回報番號、手機型號與使用時間給分隊的使用紀錄（隊員不用多填）
   v2.0  2026-12-17  2027 起照輪休表自動標上班、公假、值宿、夜救；自己改要確認、可改回；預排中；今明摘要；勤務表和輪休表對不上提醒；統計多公假
   v1.7  2026-12-15  同一天有「上」加「救／宿」或「08下勤」時，標記改成並排、格子不再切字
   v1.6  2026-12-15  月曆底下加「重新整理」按鈕（重讀勤務表、載入新版網站，停在同一天）
@@ -224,7 +225,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.0',APP_DATE='2026-12-17';
+const APP_VERSION='2.1',APP_DATE='2026-12-18';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -329,7 +330,7 @@ async function loadDuty(){
   if(j&&j.ok&&j.days){duty=norm(j.days);
    if(j.from)FROM=j.from;
    if(Array.isArray(j.lr)&&asked===mem.me){const[a,b]=j.lr;for(const o of[leave,warn])for(const k of Object.keys(o))if(k>=a&&k<=b)delete o[k];Object.assign(leave,j.leave||{});Object.assign(warn,j.warn||{});tidy()}
-   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}}
+   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}reportSeen()}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -545,6 +546,28 @@ async function pushResub(){if(!mem.push||!mem.push.tk||!mem.code)return;
  if(!mem.me){pushOff();return}
  if(mem.push.no===mem.me)return;
  try{await pushSub(mem.push.tk,mem.me);mem.push.no=mem.me;save();pushView()}catch(e){toast('通知的番號沒有換成功，請到設定重新開啟通知')}}
+/* 手機使用紀錄：每支手機第一次打開時產生自己的隨機代碼（只存在這支手機）。讀完勤務表後回報番號、手機型號、開啟方式和通知開關，
+   30 分鐘最多一次、換番號馬上報；隊員不用多填。Android 只拿得到型號代碼，iPhone 只有 iOS 版本。不送姓名、位置。 */
+function devId(){let d='';try{d=localStorage.getItem(KEY+'.dev')||''}catch(e){}
+ if(!/^[A-Za-z0-9]{12,40}$/.test(d)){const a=new Uint8Array(8);crypto.getRandomValues(a);d=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');try{localStorage.setItem(KEY+'.dev',d)}catch(e){}}
+ return d}
+async function phoneName(){const ua=navigator.userAgent;let m=ua.match(/iPhone OS (\d+)[_.](\d+)/);
+ if(m)return`iPhone iOS ${m[1]}.${m[2]}`;
+ if(/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){m=ua.match(/CPU OS (\d+)[_.](\d+)/)||ua.match(/Version\/(\d+)\.(\d+)/);return'iPad'+(m?` iPadOS ${m[1]}.${m[2]}`:'')}
+ if(/Android/.test(ua)){let ver=(ua.match(/Android (\d+)/)||[])[1]||'',model=(ua.match(/Android [\d.]+; ([^;)]+)\)/)||[])[1]||'';if(model==='K')model='';
+  try{const u=navigator.userAgentData;if(u&&u.getHighEntropyValues){const h=await u.getHighEntropyValues(['model','platformVersion']);if(h.model)model=h.model;if(h.platformVersion)ver=h.platformVersion.split('.')[0]}}catch(e){}
+  return`Android ${ver} ${model}`.replace(/\s+/g,' ').trim()}
+ return/Windows/.test(ua)?'Windows 電腦':/Mac/.test(ua)?'Mac 電腦':'其他'}
+async function reportSeen(){
+ if(!DUTY_URL||!mem.code||!(parseFloat(dutySV)>=6.2)||reportSeen.busy)return;
+ const no=mem.me||0;let last={};try{last=JSON.parse(localStorage.getItem(KEY+'.seen')||'{}')||{}}catch(e){}
+ if(last.no===no&&Date.now()-(last.at||0)<18e5)return;
+ reportSeen.busy=1;
+ try{const home=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+  const nt=mem.push&&mem.push.tk&&'Notification' in window&&Notification.permission==='granted'?'開':'關';
+  const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&seen=${devId()}&no=${no||''}&pf=${encodeURIComponent(await phoneName())}&how=${encodeURIComponent(home?'主畫面':'瀏覽器')}&nt=${encodeURIComponent(nt)}&ver=${APP_VERSION}`);
+  if(j&&j.ok&&j.seen)try{localStorage.setItem(KEY+'.seen',JSON.stringify({no,at:Date.now()}))}catch(e){}}
+ catch(e){}finally{reportSeen.busy=0}}
 $('#pushBtn').addEventListener('click',()=>{if(pushBusy)return;(mem.push&&mem.push.tk&&Notification.permission==='granted')?pushOff():pushOn()});
 /* 重新整理：放在月曆底下、離日期格遠一點；按了先問新版網站，再重新載入並停在同一天 */
 $('#refresh').addEventListener('click',async e=>{const b=e.currentTarget;if(b.disabled)return;b.disabled=true;b.textContent='更新中…';
