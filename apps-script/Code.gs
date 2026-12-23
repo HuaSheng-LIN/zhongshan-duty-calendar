@@ -2,6 +2,8 @@
  * 中山分隊勤務月曆｜勤務表資料
  *
  * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v6.3  2026-12-23  勤務表夜間改成每小時一格（22~23、23~24、0~1…）時，跨午夜的時段接成一段（22–08 值宿），異動處數照每小時算；
+ *                    只是寫法不同、每個小時都一樣的不算變動，不發通知
  * v6.2  2026-12-18  手機使用紀錄：每支手機第一次／最後使用、番號與換番號紀錄、手機型號，寫進維護者雲端硬碟的試算表
  * v6.1  2026-12-18  同一天在勤務表分頁出現兩次時，空白的區塊不再蓋掉已填好的（12/18 沒有黃點的原因）
  * v6    2026-12-17  2027 起：上班／值宿／夜救讀「輪休表」，每日勤務改讀「勤務表」資料夾的 xlsx（沒有才用編組表）；
@@ -37,7 +39,7 @@
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
-const SCRIPT_VERSION = '6.2';
+const SCRIPT_VERSION = '6.3';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -729,7 +731,7 @@ function summarize_(day) {
   Object.keys(per).forEach(no => {
     const segs = [];
     per[no].forEach(x => {
-      const last = segs.filter(g => g.l === x.l && g.b === x.a)[0];
+      const last = segs.filter(g => g.l === x.l && g.b % 24 === x.a % 24)[0]; // 23~24 接 0~1
       if (last) last.b = x.b; else segs.push({ a: x.a, b: x.b, l: x.l });
     });
     out[no] = segs.map(g => pad(g.a) + '–' + pad(g.b) + ' ' + g.l).join('、');
@@ -755,26 +757,31 @@ function diffDays_(days, snaps, today) {
     put[d] = cur;
     const nos = Object.keys(Object.assign({}, prev || {}, cur));
     nos.forEach(no => {
-      if ((prev || {})[no] !== cur[no]) (changes[no] = changes[no] || []).push({ d: d, s: cur[no] || '', p: (prev || {})[no] || '', first: !prev });
+      if ((prev || {})[no] !== cur[no] && !(prev && sameSlots_((prev || {})[no], cur[no]))) (changes[no] = changes[no] || []).push({ d: d, s: cur[no] || '', p: (prev || {})[no] || '', first: !prev });
     });
   });
   return { put: put, changes: changes };
 }
 
-/** 時段順序：08～22 每小時，再來 22～06、06～08 */
-const SLOT_ORDER_ = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 6];
-/** 「08–10 緊急救護、22–06 夜救」→ {時段起點: 勤務} */
+/** 時段順序：08 起每小時到隔天 08（勤務表可能是 22~6、6~8 兩格，也可能每小時一格） */
+const SLOT_ORDER_ = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7];
+/** 「08–10 緊急救護、22–06 夜救」→ {每個小時: 勤務} */
 function slotMap_(s) {
   const m = {};
   String(s || '').split('、').forEach(seg => {
     const r = seg.match(/^(\d+)–(\d+) (.+)$/);
     if (!r) return;
-    const a = +r[1], b = +r[2];
-    let i = SLOT_ORDER_.indexOf(a);
-    if (i < 0) return;
-    do { m[SLOT_ORDER_[i]] = r[3]; i++; } while (i < SLOT_ORDER_.length && SLOT_ORDER_[i] !== b);
+    const b = +r[2] % 24;
+    let h = +r[1] % 24, k = 0;
+    do { m[h] = r[3]; h = (h + 1) % 24; k++; } while (h !== b && k < 24);
   });
   return m;
+}
+/** 兩份摘要每個小時的勤務都一樣（只是寫法不同，例如 22–24、00–08 和 22–08）就不算變動 */
+function sameSlots_(p, s) {
+  if (!p || !s) return !p && !s;
+  const a = slotMap_(p), b = slotMap_(s);
+  return SLOT_ORDER_.every(h => (a[h] || '') === (b[h] || ''));
 }
 /** 前後兩份摘要有幾處不一樣（連續變動的時段算一處） */
 function changeCount_(p, s) {
@@ -963,4 +970,4 @@ function test2027() {
   Logger.log('勤務表資料夾：' + Object.keys(dp).length + ' 天（' + Object.keys(dp).sort().slice(0, 1).concat(Object.keys(dp).sort().slice(-1)).join(' 到 ') + '），這次更新 ' + ch.length + ' 天');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes, summarize_: summarize_, diffDays_: diffDays_, pushText_: pushText_, pushCfg_: pushCfg_, changeCount_: changeCount_, seen_: seen_, devClean_: devClean_ };
+if (typeof module !== 'undefined') module.exports = { slotMap_: slotMap_, parseMonth: parseMonth, names_: names_, dailyNotes: dailyNotes, summarize_: summarize_, diffDays_: diffDays_, pushText_: pushText_, pushCfg_: pushCfg_, changeCount_: changeCount_, seen_: seen_, devClean_: devClean_ };

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.2  2026-12-23  勤務表夜間每小時一格時，跨午夜的同一勤務接成一段（22:00–08:00），不再拆成 22–24、00–08 兩段
   v2.1  2026-12-18  每支手機產生自己的隨機代碼，打開時回報番號、手機型號與使用時間給分隊的使用紀錄（隊員不用多填）
   v2.0  2026-12-17  2027 起照輪休表自動標上班、公假、值宿、夜救；自己改要確認、可改回；預排中；今明摘要；勤務表和輪休表對不上提醒；統計多公假
   v1.7  2026-12-15  同一天有「上」加「救／宿」或「08下勤」時，標記改成並排、格子不再切字
@@ -225,7 +226,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.1',APP_DATE='2026-12-18';
+const APP_VERSION='2.2',APP_DATE='2026-12-23';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -344,7 +345,7 @@ function mine(tb,no){/* 合併連續相同勤務與搭檔 */
   if(hit.length!==1){prev=null;return}
   const c=hit[0],mates=['緊急救護','二備救護'].includes(c)?s.a[c].filter(x=>x!==no):[];
   const key=c+'|'+mates.join(',');
-  if(prev&&prev.key===key&&Number(prev.to)===Number(s.t.split('~')[0])){prev.to=s.t.split('~')[1]}else{prev={key,c,mates,from:s.t.split('~')[0],to:s.t.split('~')[1]};out.push(prev)}});
+  if(prev&&prev.key===key&&Number(prev.to)%24===Number(s.t.split('~')[0])%24){prev.to=s.t.split('~')[1]}else{prev={key,c,mates,from:s.t.split('~')[0],to:s.t.split('~')[1]};out.push(prev)}});
  const leave=Object.entries(tb.leave||{}).filter(([,v])=>v.includes(no)).map(([l])=>l);
  /* 22:00 到翌日 08:00 之間：緊急救護＝夜救、值班＝值宿（依時數多的算） */
  let ems=0,watch=0;tb.slots.forEach(s=>{const[a,b]=s.t.split('~').map(Number);if(!(a>=22||a<8))return;
@@ -352,7 +353,7 @@ function mine(tb,no){/* 合併連續相同勤務與搭檔 */
  const n=ems||watch?(ems>=watch?'ems':'watch'):null;
  return {out,leave,n};
 }
-const hh=h=>p2(Number(h))+':00';
+const hh=h=>p2(Number(h)%24)+':00';
 const isNight=h=>Number(h)>=22||Number(h)<8;
 
 /* ---------- 畫面 ---------- */
