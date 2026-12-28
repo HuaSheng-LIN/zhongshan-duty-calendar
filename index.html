@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.4  2026-12-28  頂端加鈴鐺：列出分隊雲端替這支手機發過的通知（新的有黃點），並顯示雲端還有沒有這支手機的通知登記，遺失可一鍵重新開啟（要 Apps Script v6.4）
   v2.3  2026-12-28  通知自己補登記：每次打開（12 小時最多一次）重新拿通知權杖並登記到分隊，權杖換了或分隊那邊被刪掉也會自動補回，不用重新按開啟通知
   v2.2  2026-12-23  勤務表夜間每小時一格時，跨午夜的同一勤務接成一段（22:00–08:00），不再拆成 22–24、00–08 兩段
   v2.1  2026-12-18  每支手機產生自己的隨機代碼，打開時回報番號、手機型號與使用時間給分隊的使用紀錄（隊員不用多填）
@@ -131,6 +132,10 @@ td.me{background:var(--yellow);color:#1d1f24;font-weight:900;border-radius:4px}
 dialog{border:0;border-radius:20px;padding:16px;width:min(94vw,520px);max-height:90vh;background:var(--card);color:var(--ink)}
 dialog::backdrop{background:#000a}
 .close{float:right}
+.bell{position:relative}.bell .dot{position:absolute;top:6px;right:7px;width:11px;height:11px;border-radius:6px;background:var(--yellow);box-shadow:0 0 0 2px var(--red)}
+.ibl{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.ibl li{border:1px solid var(--line);border-radius:12px;padding:8px 10px;line-height:1.5}
+.ibl li[data-day]{cursor:pointer}.ibl .t{font-size:12px;color:var(--mute)}.ibl .f{color:var(--redink);font-size:13px}
+.ibs{margin:6px 0 0;line-height:1.6}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%) translateY(140%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:12px;font-size:15px;transition:transform .25s;z-index:9;display:flex;gap:12px;align-items:center}
 .toast.on{transform:translateX(-50%)}
 .toast button{border:0;background:none;color:var(--yellow);font-weight:700;min-height:36px}
@@ -155,6 +160,7 @@ dialog::backdrop{background:#000a}
  <div class="brand">中山分隊・我的勤務月曆</div>
  <div class="mnav"><button class="ic" id="prev" aria-label="上個月">‹</button><h1 id="mt">—</h1><button class="ic" id="next" aria-label="下個月">›</button></div>
  <button class="pill" id="todayBtn">今天</button>
+ <button class="ic bell" id="bellBtn" aria-label="通知紀錄" hidden>🔔<i class="dot" id="bellDot" hidden></i></button>
  <button class="ic" id="setBtn" aria-label="設定">⚙</button>
  <div class="hello" id="hello"></div>
  <div class="tm" id="tm"></div>
@@ -217,6 +223,15 @@ dialog::backdrop{background:#000a}
  <button class="btn" id="wipeBtn" style="width:100%;color:var(--redink)">清除這支手機上的所有標記</button>
 </dialog>
 
+<dialog id="ibDlg" aria-labelledby="ibH">
+ <button class="ic close" data-close aria-label="關閉" style="background:var(--bg);color:var(--ink)">✕</button>
+ <h2 id="ibH">通知紀錄</h2>
+ <p class="ibs" id="ibReg"></p>
+ <button class="btn pri" id="ibFix" style="width:100%;margin-top:8px" hidden>重新開啟通知</button>
+ <ul class="ibl" id="ibList"></ul>
+ <p class="hint">這裡是分隊雲端替這支手機送出的通知。這裡有、手機卻沒跳出來，是手機的通知設定問題（例如專注模式、通知被關掉）；這裡也沒有，就是雲端沒發。</p>
+</dialog>
+
 <dialog id="cfDlg" aria-labelledby="cfH">
  <h2 id="cfH">跟輪休表不一樣</h2>
  <p id="cfT" style="margin:0 0 14px;line-height:1.7"></p>
@@ -227,7 +242,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.3',APP_DATE='2026-12-28';
+const APP_VERSION='2.4',APP_DATE='2026-12-28';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -332,7 +347,7 @@ async function loadDuty(){
   if(j&&j.ok&&j.days){duty=norm(j.days);
    if(j.from)FROM=j.from;
    if(Array.isArray(j.lr)&&asked===mem.me){const[a,b]=j.lr;for(const o of[leave,warn])for(const k of Object.keys(o))if(k>=a&&k<=b)delete o[k];Object.assign(leave,j.leave||{});Object.assign(warn,j.warn||{});tidy()}
-   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}reportSeen();pushCheck()}
+   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}reportSeen();pushCheck().then(()=>loadInbox())}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -538,10 +553,10 @@ async function pushOn(){
  if(perm!=='granted'){try{perm=await Notification.requestPermission()}catch(e){perm='denied'}}
  if(perm!=='granted'){toast('沒有允許通知');pushView();return}
  pushBusy=true;pushView();
- try{const tk=await fbToken();await pushSub(tk,mem.me);mem.push={tk,no:mem.me};save();try{localStorage.setItem(KEY+'.pushchk',String(Date.now()))}catch(e){}toast('已開啟通知')}
+ try{const tk=await fbToken();await pushSub(tk,mem.me);mem.push={tk,no:mem.me};save();try{localStorage.setItem(KEY+'.pushchk',String(Date.now()))}catch(e){}toast('已開啟通知');loadInbox(true)}
  catch(e){toast('開啟通知失敗：'+((e&&e.message)||e))}
  finally{pushBusy=false;pushView()}}
-async function pushOff(){const tk=mem.push&&mem.push.tk;mem.push=null;save();pushView();toast('已關閉通知');
+async function pushOff(){const tk=mem.push&&mem.push.tk;mem.push=null;save();pushView();ib=null;bellView();toast('已關閉通知');
  if(!tk)return;try{await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&unsub=${encodeURIComponent(tk)}`)}catch(e){}
  try{const reg=await navigator.serviceWorker.ready;const sb=await reg.pushManager.getSubscription();if(sb)await sb.unsubscribe()}catch(e){}}
 async function pushResub(){if(!mem.push||!mem.push.tk||!mem.code)return;
@@ -559,8 +574,54 @@ async function pushCheck(force){
  try{const old=mem.push.tk,tk=await fbToken();await pushSub(tk,mem.me);
   mem.push={tk,no:mem.me};save();try{localStorage.setItem(KEY+'.pushchk',String(Date.now()))}catch(e){}
   if(old&&old!==tk)try{await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&unsub=${encodeURIComponent(old)}`)}catch(e){}
-  pushView()}
- catch(e){}finally{pushCheck.busy=0}}
+  pushView();return true}
+ catch(e){return false}finally{pushCheck.busy=0}}
+/* 鈴鐺：分隊雲端替這支手機發過的通知，和雲端還有沒有這支手機的登記（Apps Script v6.4 起才有，舊版不顯示鈴鐺） */
+let ib=null,ibAt=0;
+const ibOk=()=>!!(DUTY_URL&&mem.code&&parseFloat(dutySV)>=6.4);
+const pushLocal=()=>!!(mem.push&&mem.push.tk&&pushOk()&&Notification.permission==='granted');
+function ibSeen(){try{return localStorage.getItem(KEY+'.ibseen')||''}catch(e){return''}}
+function bellView(){const ok=ibOk();$('#bellBtn').hidden=!ok;
+ const nw=!!(ib&&ib.items&&ib.items[0]&&ib.items[0].t>ibSeen()),lost=!!(ib&&!ib.reg&&pushLocal());
+ $('#bellDot').hidden=!(ok&&(nw||lost))}
+async function loadInbox(force){
+ if(!ibOk()){bellView();return}
+ if(!mem.push||!mem.push.tk){ib={reg:false,no:null,items:[]};bellView();if(ibDlg.open)ibRender();return}
+ if(!force&&ib&&Date.now()-ibAt<6e4){bellView();return}
+ if(loadInbox.busy)return;loadInbox.busy=1;
+ try{const j=await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&inbox=${encodeURIComponent(mem.push.tk)}`);
+  if(j&&j.ok&&j.inbox&&Array.isArray(j.inbox.items)){ib=j.inbox;ibAt=Date.now()}}
+ catch(e){}finally{loadInbox.busy=0}
+ bellView();if(ibDlg.open)ibRender()}
+const ibDlg=$('#ibDlg');
+function ibTime(t){const d=new Date(t);if(isNaN(d))return'';const p=n=>String(n).padStart(2,'0');return`${d.getMonth()+1}/${d.getDate()}（${'日一二三四五六'[d.getDay()]}）${p(d.getHours())}:${p(d.getMinutes())}`}
+function ibRender(){const r=$('#ibReg'),f=$('#ibFix'),l=$('#ibList');let t='',fix='';
+ if(!mem.me){t='先到設定選你的番號，才能開通知。'}
+ else if(!pushLocal()){t='這支手機還沒開通知，所以雲端不會送通知給你。';fix=pushOk()&&Notification.permission!=='denied'&&!(isIOS&&!standalone())?'開啟通知':''}
+ else if(!ib){t='讀取中…'}
+ else if(ib.reg&&Number(ib.no)===Number(mem.me)){t=`✅ 雲端有這支手機的通知登記（${meLabel(ib.no)}），勤務有變動、前一晚 8 點都會通知你。`}
+ else if(ib.reg){t=`⚠️ 雲端登記的是 ${meLabel(ib.no)}，和你選的番號不一樣。`;fix='改成我的番號'}
+ else{t='⚠️ 雲端找不到這支手機的通知登記，所以收不到通知。按下面重新開啟就好。';fix='重新開啟通知'}
+ r.textContent=t;f.hidden=!fix;f.textContent=fix;f.disabled=pushBusy||!!pushCheck.busy;
+ l.innerHTML='';const items=(ib&&ib.items)||[];
+ if(!items.length){const li=document.createElement('li');li.className='t';li.textContent='雲端還沒替這支手機送過通知。';l.appendChild(li)}
+ items.forEach(x=>{const li=document.createElement('li');const day=String(x.url||'').split('#')[1]||'';
+  if(/^\d{4}-\d{2}-\d{2}$/.test(day))li.dataset.day=day;
+  const a=document.createElement('div');a.className='t';a.textContent=ibTime(x.t);
+  const b=document.createElement('div');b.textContent=x.body||x.title||'';
+  li.append(a,b);
+  if(x.ok===false){const c=document.createElement('div');c.className='f';c.textContent=`雲端送出失敗（${x.c||'?'}）`+(Number(x.c)===404?'，這支手機的登記已失效':'');li.appendChild(c)}
+  l.appendChild(li)})}
+$('#bellBtn').addEventListener('click',()=>{ibRender();ibDlg.showModal();
+ if(ib&&ib.items&&ib.items[0])try{localStorage.setItem(KEY+'.ibseen',ib.items[0].t)}catch(e){}
+ bellView();loadInbox(true)});
+ibDlg.addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target===ibDlg){ibDlg.close();return}
+ const li=e.target.closest('li[data-day]');if(li){ibDlg.close();openDay(li.dataset.day)}});
+$('#ibFix').addEventListener('click',async()=>{const f=$('#ibFix');f.disabled=true;f.textContent='設定中…';
+ if(!pushLocal()){await pushOn()}
+ else if(!(await pushCheck(true)))toast('重新開啟沒有成功，請到設定按「關閉通知」再「開啟通知」');
+ await loadInbox(true);ibRender();
+ if(ib&&!ib.reg&&pushLocal())toast('雲端還是沒有登記，請到設定按「關閉通知」再「開啟通知」')});
 /* 手機使用紀錄：每支手機第一次打開時產生自己的隨機代碼（只存在這支手機）。讀完勤務表後回報番號、手機型號、開啟方式和通知開關，
    30 分鐘最多一次、換番號馬上報；隊員不用多填。Android 只拿得到型號代碼，iPhone 只有 iOS 版本。不送姓名、位置。 */
 function devId(){let d='';try{d=localStorage.getItem(KEY+'.dev')||''}catch(e){}
@@ -591,7 +652,7 @@ $('#refresh').addEventListener('click',async e=>{const b=e.currentTarget;if(b.di
  location.reload()});
 /* 點通知打開時跳到那一天 */
 function openDay(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k||''))return;sel=k;view=parse(k);view.setDate(1);render()}
-if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.day)openDay(e.data.day)});
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.day)openDay(e.data.day);if(e.data&&e.data.push)loadInbox(true)});
 
 /* 加到主畫面後可離線開啟（只在正式網址有效） */
 if('serviceWorker' in navigator&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}

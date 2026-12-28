@@ -1,5 +1,5 @@
 // 讓加到主畫面後沒網路也能打開。個人標記存在 localStorage，不經過這裡。
-const C='zs-duty-cal-v17';
+const C='zs-duty-cal-v18';
 const FILES=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
@@ -13,7 +13,10 @@ self.addEventListener('fetch',e=>{
 self.addEventListener('push',e=>{
   let j={};try{j=e.data?e.data.json():{}}catch(x){}
   const d=j.data||j.notification||j;
-  e.waitUntil(self.registration.showNotification(d.title||'勤務表有更動',{body:d.body||'',icon:'icon-192.png',badge:'icon-192.png',tag:'duty',renotify:true,data:{url:d.url||'./'}}));
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(d.title||'勤務表有更動',{body:d.body||'',icon:'icon-192.png',badge:'icon-192.png',tag:'duty',renotify:true,data:{url:d.url||'./'}}),
+    clients.matchAll({type:'window',includeUncontrolled:true}).then(ws=>ws.forEach(w=>w.postMessage({push:1}))).catch(()=>{}) // App 開著時讓鈴鐺更新
+  ]));
 });
 self.addEventListener('notificationclick',e=>{
   e.notification.close();

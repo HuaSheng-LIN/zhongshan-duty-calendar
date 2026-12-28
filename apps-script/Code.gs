@@ -2,6 +2,9 @@
  * 中山分隊勤務月曆｜勤務表資料
  *
  * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v6.4  2026-12-28  推播紀錄：每次發送記下時間、種類、番號、成功或失敗（指令碼屬性 pushLog，最近 40 筆）；失敗或刪掉登記時寫出番號；
+ *                    新增 pushStatus（列出已登記的番號和最近的推播紀錄），testPush 逐一列出每個番號的結果；
+ *                    每支手機的通知收件匣（?inbox=權杖）：雲端替這支手機發過的通知（最近 15 則）和這支手機還有沒有登記，網站鈴鐺用
  * v6.3  2026-12-23  勤務表夜間改成每小時一格（22~23、23~24、0~1…）時，跨午夜的時段接成一段（22–08 值宿），異動處數照每小時算；
  *                    只是寫法不同、每個小時都一樣的不算變動，不發通知
  * v6.2  2026-12-18  手機使用紀錄：每支手機第一次／最後使用、番號與換番號紀錄、手機型號，寫進維護者雲端硬碟的試算表
@@ -39,7 +42,7 @@
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
-const SCRIPT_VERSION = '6.3';
+const SCRIPT_VERSION = '6.4';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -56,6 +59,8 @@ function doGet(e) {
         out = { ok: true, v: 5, push: pushCfg_() };
       } else if (p.sub) {
         out = { ok: true, v: 5, sub: addSub_(p.sub, p.no) };
+      } else if (p.inbox) {
+        out = { ok: true, v: 6, inbox: inbox_(p.inbox) };
       } else if (p.unsub) {
         out = { ok: true, v: 5, unsub: delSub_(p.unsub) };
       } else if (p.seen) {
@@ -609,9 +614,10 @@ function eveningRemind() {
     let code = lv ? codeAt_(lv, sub.no, i) : '';
     if (!code && sum[sub.no]) code = 'w';
     if (code[0] !== 'w') return;
-    msgs.push({ key: k, tk: sub.tk, msg: remindText_(tmr, code, sum[sub.no] || '', !!day) });
+    msgs.push({ key: k, tk: sub.tk, no: sub.no, kind: '明日提醒', msg: remindText_(tmr, code, sum[sub.no] || '', !!day) });
   });
-  Logger.log(tmr + ' 明日提醒：發出 ' + sendPush_(msgs) + ' 則');
+  const nSub = Object.keys(all).filter(k => k.indexOf('sub:') === 0).length;
+  Logger.log(tmr + ' 明日提醒：已登記 ' + nSub + ' 台，明天上班 ' + msgs.map(x => x.no).join(', ') + '；發出 ' + sendPush_(msgs) + ' 則');
 }
 
 /* ===================== 推播通知 ===================== */
@@ -630,6 +636,20 @@ function pushCfg_() {
 }
 
 const subKey_ = tk => 'sub:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(tk))).slice(0, 22);
+/** 每支手機的通知收件匣：和登記同一個代碼，登記被刪掉也留著，網站才看得到「雲端有發、但登記遺失」 */
+const inboxKey_ = k => 'ib:' + String(k).slice(4);
+const INBOX_MAX = 15;
+
+/** 網站鈴鐺：{reg: 雲端還有沒有這支手機的登記, no: 登記的番號, items: [{t, title, body, url, ok, c}]}，新的在前 */
+function inbox_(tk) {
+  tk = String(tk || '');
+  if (!/^[\w:\-]{20,500}$/.test(tk)) return { reg: false, no: null, items: [] };
+  const pr = PropertiesService.getScriptProperties(), k = subKey_(tk);
+  const sub = pr.getProperty(k), box = pr.getProperty(inboxKey_(k));
+  let items = [];
+  try { items = box ? JSON.parse(box) : []; } catch (e) { items = []; }
+  return { reg: !!sub, no: sub ? JSON.parse(sub).no : null, items: items };
+}
 
 /** 一台裝置登記一次；換番號就覆蓋 */
 function addSub_(tk, no) {
@@ -847,6 +867,14 @@ function checkChanges() {
     if (Object.keys(put).length) pr.setProperties(put, false);
     const old = Utilities.formatDate(new Date(now.getTime() - 2 * 864e5), tz, 'yyyy-MM-dd');
     Object.keys(snaps).forEach(d => { if (d < old) pr.deleteProperty('snap:' + d); });
+    // 登記已經不在、最後一則超過 30 天的收件匣刪掉
+    const ibOld = new Date(now.getTime() - 30 * 864e5).toISOString();
+    Object.keys(all).forEach(k => {
+      if (k.indexOf('ib:') !== 0 || all['sub:' + k.slice(3)]) return;
+      let last = '';
+      try { last = (JSON.parse(all[k])[0] || {}).t || ''; } catch (e) { /* 壞掉的直接刪 */ }
+      if (last < ibOld) pr.deleteProperty(k);
+    });
 
     // 2027 起：輪休表有沒有改、勤務表和輪休表對不對得上
     const lvCh = {}, warnCh = {};
@@ -884,10 +912,10 @@ function checkChanges() {
       if (k.indexOf('sub:') !== 0) return;
       const sub = JSON.parse(all[k]);
       const list = r.changes[sub.no];
-      if (list) msgs.push({ key: k, tk: sub.tk, msg: pushText_(list) });
+      if (list) msgs.push({ key: k, tk: sub.tk, no: sub.no, kind: '勤務表變動', msg: pushText_(list) });
       if (v6First) return;
-      if (lvCh[sub.no]) msgs.push({ key: k, tk: sub.tk, msg: leavePushText_(lvCh[sub.no]) });
-      if (warnCh[sub.no]) msgs.push({ key: k, tk: sub.tk, msg: warnPushText_(warnCh[sub.no].sort()) });
+      if (lvCh[sub.no]) msgs.push({ key: k, tk: sub.tk, no: sub.no, kind: '輪休表變動', msg: leavePushText_(lvCh[sub.no]) });
+      if (warnCh[sub.no]) msgs.push({ key: k, tk: sub.tk, no: sub.no, kind: '對不上', msg: warnPushText_(warnCh[sub.no].sort()) });
     });
     if (msgs.length) Logger.log('勤務表有變動 ' + Object.keys(r.changes).join(', ') + '｜輪休表有變動 ' + Object.keys(lvCh).join(', ') + '｜對不上 ' + Object.keys(warnCh).join(', ') + '；發出 ' + sendPush_(msgs) + ' 則通知');
   } finally {
@@ -929,13 +957,34 @@ function sendPush_(msgs) {
     payload: JSON.stringify({ message: { token: x.tk, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: x.msg } } })
   })));
   const pr = PropertiesService.getScriptProperties();
+  const when = Utilities.formatDate(new Date(), 'Asia/Taipei', 'MM-dd HH:mm');
+  const log = [];
   let ok = 0;
   res.forEach((r, i) => {
-    const c = r.getResponseCode(), t = r.getContentText();
-    if (c === 200) { ok++; return; }
-    Logger.log('通知失敗 ' + c + '：' + t.slice(0, 300));
-    if (c === 404 || /UNREGISTERED|registration token/i.test(t)) pr.deleteProperty(msgs[i].key);
+    const c = r.getResponseCode(), t = r.getContentText(), x = msgs[i];
+    const who = (x.no ? x.no + ' 番' : '') + (x.kind ? ' ' + x.kind : '');
+    if (c === 200) { ok++; log.push(when + ' ' + who + ' 成功'); return; }
+    const gone = c === 404 || /UNREGISTERED|registration token/i.test(t);
+    Logger.log('通知失敗 ' + who + ' ' + c + (gone ? '（手機的通知已失效，刪掉登記）' : '') + '：' + t.slice(0, 300));
+    log.push(when + ' ' + who + ' 失敗 ' + c + (gone ? ' 已刪登記' : ''));
+    if (gone) pr.deleteProperty(x.key);
   });
+  try {
+    const old = String(pr.getProperty('pushLog') || '').split('\n').filter(Boolean);
+    pr.setProperty('pushLog', log.concat(old).slice(0, 40).join('\n'));
+  } catch (e) { /* 紀錄寫不進去不影響發送 */ }
+  try {
+    const now = new Date().toISOString(), boxes = {};
+    msgs.forEach((x, i) => {
+      if (!x.key) return;
+      const bk = inboxKey_(x.key), c = res[i].getResponseCode();
+      if (!boxes[bk]) { try { boxes[bk] = JSON.parse(pr.getProperty(bk) || '[]'); } catch (e) { boxes[bk] = []; } }
+      boxes[bk].unshift({ t: now, title: String(x.msg.title || '').slice(0, 40), body: String(x.msg.body || '').slice(0, 100), url: String(x.msg.url || './'), ok: c === 200, c: c });
+    });
+    const put = {};
+    Object.keys(boxes).forEach(bk => { put[bk] = JSON.stringify(boxes[bk].slice(0, INBOX_MAX)); });
+    if (Object.keys(put).length) pr.setProperties(put, false);
+  } catch (e) { Logger.log('通知收件匣寫不進去：' + e); }
   return ok;
 }
 
@@ -955,9 +1004,20 @@ function testPush() {
   const all = PropertiesService.getScriptProperties().getProperties();
   const msgs = Object.keys(all).filter(k => k.indexOf('sub:') === 0).map(k => {
     const s = JSON.parse(all[k]);
-    return { key: k, tk: s.tk, msg: { title: '勤務月曆測試通知', body: s.no + ' 番，看到這則代表通知開好了', url: './' } };
+    return { key: k, tk: s.tk, no: s.no, kind: '測試', msg: { title: '勤務月曆測試通知', body: s.no + ' 番，看到這則代表通知開好了', url: './' } };
   });
-  Logger.log('已登記 ' + msgs.length + ' 台裝置，送出成功 ' + sendPush_(msgs) + ' 則');
+  Logger.log('已登記 ' + msgs.length + ' 台裝置（番號 ' + msgs.map(x => x.no).sort((a, b) => a - b).join(', ') + '），送出成功 ' + sendPush_(msgs) + ' 則');
+}
+
+/** 在編輯器執行：列出已登記通知的番號（登記時間）和最近的推播紀錄，不發通知 */
+function pushStatus() {
+  const pr = PropertiesService.getScriptProperties(), all = pr.getProperties();
+  const subs = Object.keys(all).filter(k => k.indexOf('sub:') === 0).map(k => JSON.parse(all[k]))
+    .sort((a, b) => a.no - b.no).map(s => s.no + ' 番（' + Utilities.formatDate(new Date(s.t), 'Asia/Taipei', 'MM-dd HH:mm') + ' 登記）');
+  Logger.log('已登記 ' + subs.length + ' 台：' + subs.join('、'));
+  const tr = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  Logger.log('觸發條件：' + (tr.length ? tr.join('、') : '沒有') + (tr.indexOf('eveningRemind') < 0 ? '（少了 eveningRemind，請執行 setupPush）' : ''));
+  Logger.log('最近的推播紀錄：\n' + (all.pushLog || '（還沒有，v6.4 之後才開始記）'));
 }
 
 /** 在編輯器執行：檢查讀得到輪休表和勤務表資料夾（只印天數、人數，不印姓名） */
