@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.3  2026-12-28  通知自己補登記：每次打開（12 小時最多一次）重新拿通知權杖並登記到分隊，權杖換了或分隊那邊被刪掉也會自動補回，不用重新按開啟通知
   v2.2  2026-12-23  勤務表夜間每小時一格時，跨午夜的同一勤務接成一段（22:00–08:00），不再拆成 22–24、00–08 兩段
   v2.1  2026-12-18  每支手機產生自己的隨機代碼，打開時回報番號、手機型號與使用時間給分隊的使用紀錄（隊員不用多填）
   v2.0  2026-12-17  2027 起照輪休表自動標上班、公假、值宿、夜救；自己改要確認、可改回；預排中；今明摘要；勤務表和輪休表對不上提醒；統計多公假
@@ -226,7 +227,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.2',APP_DATE='2026-12-23';
+const APP_VERSION='2.3',APP_DATE='2026-12-28';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -331,7 +332,7 @@ async function loadDuty(){
   if(j&&j.ok&&j.days){duty=norm(j.days);
    if(j.from)FROM=j.from;
    if(Array.isArray(j.lr)&&asked===mem.me){const[a,b]=j.lr;for(const o of[leave,warn])for(const k of Object.keys(o))if(k>=a&&k<=b)delete o[k];Object.assign(leave,j.leave||{});Object.assign(warn,j.warn||{});tidy()}
-   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}reportSeen()}
+   saveLeave();names=Object.assign({},names,j.names||{});dutyV=j.v||'';dutySV=j.sv?String(j.sv):'還沒標版本';try{localStorage.setItem(KEY+'.sv',dutySV)}catch(e){}dutyState='ok';dutyAt=Date.now();try{localStorage.setItem(KEY+'.duty',JSON.stringify({updated:j.updated,days:j.days,names}))}catch(e){}reportSeen();pushCheck()}
   else{dutyErr=j&&j.error?String(j.error).slice(0,80):'回應格式不對';dutyState=j&&j.error==='code'?'badcode':cached!=null?'cached':'error'}}
  catch(e){dutyErr=e&&e.message==='timeout'?'等太久沒回應':'連不上（網址或部署權限）';dutyState=cached!=null?'cached':'error'}
  render();
@@ -537,7 +538,7 @@ async function pushOn(){
  if(perm!=='granted'){try{perm=await Notification.requestPermission()}catch(e){perm='denied'}}
  if(perm!=='granted'){toast('沒有允許通知');pushView();return}
  pushBusy=true;pushView();
- try{const tk=await fbToken();await pushSub(tk,mem.me);mem.push={tk,no:mem.me};save();toast('已開啟通知')}
+ try{const tk=await fbToken();await pushSub(tk,mem.me);mem.push={tk,no:mem.me};save();try{localStorage.setItem(KEY+'.pushchk',String(Date.now()))}catch(e){}toast('已開啟通知')}
  catch(e){toast('開啟通知失敗：'+((e&&e.message)||e))}
  finally{pushBusy=false;pushView()}}
 async function pushOff(){const tk=mem.push&&mem.push.tk;mem.push=null;save();pushView();toast('已關閉通知');
@@ -547,6 +548,19 @@ async function pushResub(){if(!mem.push||!mem.push.tk||!mem.code)return;
  if(!mem.me){pushOff();return}
  if(mem.push.no===mem.me)return;
  try{await pushSub(mem.push.tk,mem.me);mem.push.no=mem.me;save();pushView()}catch(e){toast('通知的番號沒有換成功，請到設定重新開啟通知')}}
+/* 通知自己補登記：手機的通知權杖可能會換（iOS 更新、系統重設推播），分隊那邊也會在發送失敗時刪掉登記；
+   手機這邊卻還顯示「已開啟」。所以每次打開（12 小時最多一次）靜靜地重新拿權杖、重新登記，換了就把舊的取消。 */
+async function pushCheck(force){
+ if(!DUTY_URL||!mem.code||!mem.me||!mem.push||!mem.push.tk||pushBusy||pushCheck.busy)return;
+ if(!pushOk()||Notification.permission!=='granted')return;
+ let at=0;try{at=+localStorage.getItem(KEY+'.pushchk')||0}catch(e){}
+ if(!force&&Date.now()-at<432e5)return;
+ pushCheck.busy=1;
+ try{const old=mem.push.tk,tk=await fbToken();await pushSub(tk,mem.me);
+  mem.push={tk,no:mem.me};save();try{localStorage.setItem(KEY+'.pushchk',String(Date.now()))}catch(e){}
+  if(old&&old!==tk)try{await getDuty(`${DUTY_URL}?code=${encodeURIComponent(mem.code)}&unsub=${encodeURIComponent(old)}`)}catch(e){}
+  pushView()}
+ catch(e){}finally{pushCheck.busy=0}}
 /* 手機使用紀錄：每支手機第一次打開時產生自己的隨機代碼（只存在這支手機）。讀完勤務表後回報番號、手機型號、開啟方式和通知開關，
    30 分鐘最多一次、換番號馬上報；隊員不用多填。Android 只拿得到型號代碼，iPhone 只有 iOS 版本。不送姓名、位置。 */
 function devId(){let d='';try{d=localStorage.getItem(KEY+'.dev')||''}catch(e){}
