@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.5  2026-12-29  深色模式月曆提亮（格子、日期、標記更亮），預排月份不再整片變淡、改成月曆上方一行提示；番號做成白色牌子；往下滑時頂端留一列（換月、番號、今天、設定）
   v2.4  2026-12-28  頂端加鈴鐺：列出分隊雲端替這支手機發過的通知（新的有黃點），並顯示雲端還有沒有這支手機的通知登記，遺失可一鍵重新開啟（要 Apps Script v6.4）
   v2.3  2026-12-28  通知自己補登記：每次打開（12 小時最多一次）重新拿通知權杖並登記到分隊，權杖換了或分隊那邊被刪掉也會自動補回，不用重新按開啟通知
   v2.2  2026-12-23  勤務表夜間每小時一格時，跨午夜的同一勤務接成一段（22:00–08:00），不再拆成 22–24、00–08 兩段
@@ -38,11 +39,12 @@
    COLOUR and TYPE: 消防紅 #b3191f 主色、白底、救護藍、值宿紫、休假青綠；Noto Sans TC 粗體數字
    LAYOUT: 紅色頂欄(月份切換) → 快速標記列 → 月曆 → 本月統計；手機單欄，桌面月曆旁放當日卡 */
 :root{color-scheme:light dark;
---bg:light-dark(#f4f2ee,#121214);--card:light-dark(#fff,#1d1d21);--ink:light-dark(#1d1f24,#eeeef0);--mute:light-dark(#6a6e78,#a2a6b0);
---line:light-dark(#e3e0da,#2e2f35);--red:#b3191f;--red2:light-dark(#fbe4e2,#3a1517);--redink:light-dark(#9c1218,#ff9c95);
---off:light-dark(#dff3ee,#12302a);--offink:light-dark(#11685a,#7fdcc6);--ems:light-dark(#1d5fd1,#6ea3ff);--emsbg:light-dark(#e3ecfc,#16264a);
---watch:light-dark(#6b3fb8,#b99bf5);--watchbg:light-dark(#ede5fb,#2a1d45);--yellow:#ffd23f;
---pub:light-dark(#9a5b00,#ffc66b);--pubbg:light-dark(#fff0d4,#3a2a0c)}
+--bg:light-dark(#f4f2ee,#16161a);--card:light-dark(#fff,#26262c);--ink:light-dark(#1d1f24,#ffffff);--mute:light-dark(#6a6e78,#c9ccd4);
+--line:light-dark(#e3e0da,#3b3c44);--red:#b3191f;--red2:light-dark(#fbe4e2,#5e1b20);--redink:light-dark(#9c1218,#ffb3ad);
+--off:light-dark(#dff3ee,#1c4a40);--offink:light-dark(#11685a,#7fdcc6);--ems:light-dark(#1d5fd1,#6ea3ff);--emsbg:light-dark(#e3ecfc,#1f3a6e);
+--watch:light-dark(#6b3fb8,#b99bf5);--watchbg:light-dark(#ede5fb,#3b2a60);--yellow:#ffd23f;
+--pub:light-dark(#9a5b00,#ffc66b);--pubbg:light-dark(#fff0d4,#4a3510);
+--cell:light-dark(#f3f2f0,#36363e);--st:light-dark(#b3191f,#e0353c);--emsnb:light-dark(#1d5fd1,#3f7ff0);--watchnb:light-dark(#6b3fb8,#8a63e0)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
@@ -58,7 +60,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .ic:hover{background:#ffffff3d}
 .pill{height:44px;border-radius:12px;border:0;background:#fff;color:var(--red);font-weight:700;padding:0 14px}
 .wrap{max-width:1100px;margin:auto;padding:14px max(3vw,10px) calc(env(safe-area-inset-bottom) + 28px);display:grid;gap:14px}
-@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1fr) 360px;align-items:start}.side{position:sticky;top:12px}}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1fr) 360px;align-items:start}.side{position:sticky;top:calc(env(safe-area-inset-top) + 76px)}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px}
 .banner{font-size:13px;color:var(--mute);display:flex;gap:8px;align-items:flex-start}
 .banner b{color:var(--ink)}
@@ -72,19 +74,19 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 .wk,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .wk div{text-align:center;font-size:13px;color:var(--mute);padding:4px 0 6px}
 .wk div:first-child,.wk div:last-child{color:var(--redink)}
-.d{position:relative;aspect-ratio:1/1.18;border-radius:12px;border:1.5px solid transparent;background:light-dark(#f3f2f0,#232328);padding:5px 4px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;overflow:visible}
+.d{position:relative;aspect-ratio:1/1.18;border-radius:12px;border:1.5px solid transparent;background:var(--cell);padding:5px 4px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;overflow:visible}
 .d .n{font:700 17px/1.1 "Noto Sans TC",sans-serif}
 .d.blank{background:transparent;pointer-events:none}
 .d.today{border-color:var(--ink)}
 .d.sel{box-shadow:0 0 0 3px var(--ems)}
-.d.work{background:var(--red2)}.d.work .st{background:var(--red);color:#fff}
+.d.work{background:var(--red2)}.d.work .st{background:var(--st);color:#fff}
 .d.off{background:var(--off)}.d.off .st{background:var(--offink);color:light-dark(#fff,#0b1f1b)}
 .d.pub{background:var(--pubbg)}.d.pub .st{background:var(--pub);color:light-dark(#fff,#2a1b00)}
 .d.own::before{content:'✎';position:absolute;left:5px;top:3px;font-size:11px;line-height:1;color:var(--mute)}
-.d.pre{opacity:.55}
+/* 預排月份不再整片變淡，改在月曆上方顯示一行提示（.prenote） */
 .st{font-size:13px;font-weight:700;border-radius:6px;padding:0 6px;line-height:20px}
 .nb{font-size:12px;font-weight:700;border-radius:6px;padding:0 5px;line-height:18px;color:#fff}
-.nb.ems{background:var(--ems)}.nb.watch{background:var(--watch)}
+.nb.ems{background:var(--emsnb)}.nb.watch{background:var(--watchnb)}
 .tg{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;max-width:100%}
 .end{font-size:11px;color:var(--mute);line-height:1.2;white-space:nowrap}
 .dots{position:absolute;right:5px;top:6px;display:flex;gap:3px}
@@ -141,12 +143,26 @@ dialog::backdrop{background:#000a}
 .toast button{border:0;background:none;color:var(--yellow);font-weight:700;min-height:36px}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 .empty{color:var(--mute);font-size:14px;padding:6px 0}
-.hello{flex-basis:100%;font-size:15px;font-weight:700;opacity:.95}
+.hello{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;font-weight:700}
+.me{display:inline-block;background:#fff;color:#1d1f24;border-radius:10px;padding:4px 12px;font-size:17px;font-weight:700;line-height:1.5;white-space:nowrap}
+.me b{color:var(--red);font-size:20px;font-weight:900;margin-right:6px}
+.prebadge{background:var(--yellow);color:#1d1f24;border-radius:7px;padding:2px 8px;font-size:14px;font-weight:700}
+.prenote{background:var(--pubbg);color:var(--pub);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:700;margin:0 0 8px}
+.mnav .ic{width:36px}.mnav h1 .yr{font-size:.6em;font-weight:700;margin-right:2px;opacity:.9}
+@media(max-width:400px){.mnav h1{line-height:1}.mnav h1 .yr{display:block;font-size:13px;margin:0 0 2px}}
+.mini{position:fixed;left:0;right:0;top:0;z-index:8;background:var(--red);color:#fff;padding:calc(env(safe-area-inset-top) + 6px) max(4vw,14px) 14px;transform:translateY(-110%);transition:transform .2s;box-shadow:0 2px 10px #0006}
+.mini.on{transform:none}
+.mini::after{content:"";position:absolute;inset:auto 0 0 0;height:8px;background:repeating-linear-gradient(-45deg,var(--yellow) 0 14px,#1d1f24 14px 28px);opacity:.9}
+.miniin{max-width:1100px;margin:auto;display:flex;align-items:center;gap:6px}
+.mini .ic{width:36px;height:40px;flex:none}.mini .pill{height:40px;padding:0 10px;flex:none}
+.mini .mm{font:900 20px/1 "Noto Sans TC",sans-serif;min-width:2.4em;text-align:center;white-space:nowrap;flex:none}
+.mini .me{flex:1;border:0;font:inherit;font-size:16px;font-weight:700;padding:5px 10px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+@media(prefers-reduced-motion:reduce){.mini{transition:none}}
+#day{scroll-margin-top:calc(env(safe-area-inset-top) + 72px)}
 .hello button{all:unset;cursor:pointer;text-decoration:underline}
 .tm{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:14px;margin-top:-4px}
 .tm button{border:0;background:#ffffff26;color:#fff;border-radius:10px;padding:4px 10px;font-weight:700;min-height:32px}
 .tm button:hover{background:#ffffff3d}
-.mnav h1 small{font:700 12px/1 "Noto Sans TC",sans-serif;background:var(--yellow);color:#1d1f24;border-radius:6px;padding:3px 6px;vertical-align:middle;margin-left:6px}
 .warn{background:light-dark(#fdecea,#3a1517);color:var(--redink);border-radius:12px;padding:8px 10px;font-size:14px;font-weight:700;margin:8px 0 0}
 .ownbox{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:8px 10px;margin:8px 0 0;font-size:14px}
 .ownbox button{min-height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);font-weight:700;padding:0 10px}
@@ -165,6 +181,10 @@ dialog::backdrop{background:#000a}
  <div class="hello" id="hello"></div>
  <div class="tm" id="tm"></div>
 </div></header>
+<div class="mini" id="mini" aria-hidden="true" inert><div class="miniin">
+ <button class="ic" data-mini="prev" aria-label="上個月">‹</button><span class="mm" id="miniM"></span><button class="ic" data-mini="next" aria-label="下個月">›</button>
+ <button class="me" id="miniMe" data-mini="me"></button><button class="pill" data-mini="today">今天</button><button class="ic" data-mini="set" aria-label="設定">⚙</button>
+</div></div>
 
 <main class="wrap">
  <div style="display:grid;gap:14px">
@@ -180,6 +200,7 @@ dialog::backdrop{background:#000a}
    <p class="hint" id="brushHint">點日期看當天；先選上面的標記，再連續點日期可以一次標好。</p>
   </section>
   <section class="panel">
+   <p class="prenote" id="preNote" hidden></p>
    <div class="wk"><div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div></div>
    <div class="grid" id="grid"></div>
    <div class="legend">
@@ -242,7 +263,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.4',APP_DATE='2026-12-28';
+const APP_VERSION='2.5',APP_DATE='2026-12-29';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -380,8 +401,11 @@ function render(){
  $('#tm').innerHTML=tw||mw?`<button data-go="${tk}">今天 ${esc(tw||'沒標記')}</button><span aria-hidden="true">｜</span><button data-go="${mk}">明天 ${esc(mw||'沒標記')}</button>`:'';
  $('#ver').textContent=`網站 v${APP_VERSION}（${APP_DATE}）`+(DUTY_URL&&dutySV?`｜Apps Script ${/^\d/.test(dutySV)?'v'+dutySV:dutySV}`:'');
  const y=view.getFullYear(),m=view.getMonth();
- $('#mt').innerHTML=`${y}年${m+1}月${isPre(`${y}-${p2(m+1)}-01`)?'<small>預排中</small>':''}`;
- $('#hello').innerHTML=mem.me?`您好，${esc(meLabel(mem.me))}`:'<button id="helloSet">還沒選番號，點這裡設定</button>';
+ const pre=isPre(`${y}-${p2(m+1)}-01`),meH=mem.me?`<b>${esc(mem.me)} 番</b>${esc(nameOf(mem.me)||'')}`:'';
+ $('#mt').innerHTML=`<span class="yr">${y}年</span>${m+1}月`;
+ $('#hello').innerHTML=(mem.me?`<span class="me">${meH}</span>`:'<button id="helloSet">還沒選番號，點這裡設定</button>')+(pre?`<span class="prebadge">${m+1} 月預排中</span>`:'');
+ $('#preNote').hidden=!pre;$('#preNote').textContent=pre?`${m+1} 月是預排，月底封關前可能還會改。`:'';
+ $('#miniM').textContent=`${m+1}月`;$('#miniMe').innerHTML=meH||'設定番號';
  const first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),today=ymd(new Date());
  let h='';for(let i=0;i<first;i++)h+='<div class="d blank"></div>';
  const cnt={work:0,off:0,pub:0,ems:0,watch:0};let sheetM=false;
@@ -502,6 +526,14 @@ function fillNo(){$('#myNo').innerHTML='<option value="">還沒選</option>'+Arr
 fillNo();
 $('#codeBtn').addEventListener('click',()=>{mem.code=$('#code').value.trim()||null;save();for(const d in dailyAt)delete dailyAt[d];for(const d in daily)if(typeof daily[d]!=='object')delete daily[d];toast(mem.code?'已儲存通關碼，讀取勤務表中':'已清除通關碼');loadDuty()});
 $('#hello').addEventListener('click',e=>{if(e.target.id==='helloSet')$('#setBtn').click()});
+/* 往下滑時頂端留一列：換月、番號、今天、設定 */
+const mini=$('#mini');
+function miniOn(on){mini.classList.toggle('on',on);mini.toggleAttribute('inert',!on);mini.setAttribute('aria-hidden',String(!on))}
+if('IntersectionObserver'in window)new IntersectionObserver(([e])=>miniOn(!e.isIntersecting),{rootMargin:'-64px 0px 0px 0px'}).observe($('.top'));
+else addEventListener('scroll',()=>miniOn($('.top').getBoundingClientRect().bottom<64),{passive:true});
+mini.addEventListener('click',e=>{const b=e.target.closest('[data-mini]');if(!b)return;const a=b.dataset.mini;
+ if(a==='prev')$('#prev').click();else if(a==='next')$('#next').click();else if(a==='today')$('#todayBtn').click();
+ else if(a==='set'||(a==='me'&&!mem.me))$('#setBtn').click()});
 $('#tm').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;openDay(b.dataset.go);
  if(matchMedia('(max-width:899px)').matches)$('#day').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'})});
 function dutyInfo(){const st={ok:'剛剛已更新',cached:'用上次存的',badcode:'通關碼不對',error:'讀不到',loading:'讀取中',nocode:'還沒輸入通關碼',sample:'範例資料'}[dutyState]||dutyState;
