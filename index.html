@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   中山分隊勤務月曆｜網站版本紀錄（改程式時請同步更新下方 APP_VERSION）
+  v2.6  2027-01-01  下個月整個月都顯示「預排中」（1～14 號是小隊長的底稿，不再當正式班表）
   v2.5  2026-12-29  深色模式月曆提亮（格子、日期、標記更亮），預排月份不再整片變淡、改成月曆上方一行提示；番號做成白色牌子；往下滑時頂端留一列（換月、番號、今天、設定）
   v2.4  2026-12-28  頂端加鈴鐺：列出分隊雲端替這支手機發過的通知（新的有黃點），並顯示雲端還有沒有這支手機的通知登記，遺失可一鍵重新開啟（要 Apps Script v6.4）
   v2.3  2026-12-28  通知自己補登記：每次打開（12 小時最多一次）重新拿通知權杖並登記到分隊，權杖換了或分隊那邊被刪掉也會自動補回，不用重新按開啟通知
@@ -263,7 +264,7 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-const APP_VERSION='2.5',APP_DATE='2026-12-29';
+const APP_VERSION='2.6',APP_DATE='2027-01-01';
 const KEY='zsDutyCal.v1';
 const NIGHT={ems:'夜救',watch:'值宿'};
 const $=s=>document.querySelector(s);
@@ -305,7 +306,8 @@ function eff(k){const c=sheetOf(k),o=get(k);if(!c)return o;const b=L2V(c);
  return{s:b.s,n:b.n,note:o.note,sheet:1,b}}
 /* 輪休表改過的日子：自己的修改作廢，照輪休表 */
 function tidy(){let ch=0;for(const[k,o]of Object.entries(mem.days)){if(o.o&&k>=FROM&&leave[k]&&o.b!==leave[k]){put(k,{note:o.note});ch=1}}if(ch)save()}
-const isPre=k=>{const t=new Date(),n=new Date(t.getFullYear(),t.getMonth()+1,1);return k>=FROM&&t.getDate()>=15&&k.slice(0,7)===`${n.getFullYear()}-${p2(n.getMonth()+1)}`};
+/* 下個月整個月都是預排：1～14 號是小隊長的底稿，15 號起隊員自己排，月底封關 */
+const isPre=k=>{const t=new Date(),n=new Date(t.getFullYear(),t.getMonth()+1,1);return k>=FROM&&k.slice(0,7)===`${n.getFullYear()}-${p2(n.getMonth()+1)}`};
 /* 把某天改成按鈕 b 的結果；跟輪休表不同時要先問 */
 function plan(k,b){const c=sheetOf(k);if(!c)return{run:()=>apply(k,b),ask:''};
  const e=eff(k);

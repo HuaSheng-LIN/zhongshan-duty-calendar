@@ -2,6 +2,8 @@
  * 中山分隊勤務月曆｜勤務表資料
  *
  * 版本紀錄（改程式時請同步更新下方 SCRIPT_VERSION，網站月曆底下會顯示）
+ * v6.5  2027-01-01  跨年健檢：下個月整個月都算預排（不只 15 號起），底稿改動不通知；原始 Excel 備援找檔兩種檔名都認得
+ *                    （1160109_…、[20270109] …）；LEAVE_SHEET_ID 可用逗號放好幾個年度的輪休表，依檔名的民國年自動選
  * v6.4  2026-12-28  推播紀錄：每次發送記下時間、種類、番號、成功或失敗（指令碼屬性 pushLog，最近 40 筆）；失敗或刪掉登記時寫出番號；
  *                    新增 pushStatus（列出已登記的番號和最近的推播紀錄），testPush 逐一列出每個番號的結果；
  *                    每支手機的通知收件匣（?inbox=權杖）：雲端替這支手機發過的通知（最近 15 則）和這支手機還有沒有登記，網站鈴鐺用
@@ -27,7 +29,7 @@
  * 因為這兩份檔案「知道連結的人」就能開，ID 不能出現在公開的程式碼裡。
  *
  * 2027 起（指令碼屬性 NEW_FROM 可改起始日，預設 2027-01-01）：
- *  - LEAVE_SHEET_ID：輪休預定表。依番號回傳該番號自己的上班、公假、休假、值宿、夜救；只讀日期欄，超勤時數、金額欄不讀也不回傳。
+ *  - LEAVE_SHEET_ID：輪休預定表（每個民國年一份，可以用逗號放好幾份，依檔名「116年…」自動選對應年份）。依番號回傳該番號自己的上班、公假、休假、值宿、夜救；只讀日期欄，超勤時數、金額欄不讀也不回傳。
  *  - DAILY_FOLDER_ID：可以填好幾個資料夾 ID（用逗號分開），含子資料夾。每 15 分鐘只重讀有改過的 xlsx，
  *    日期先看檔案裡的「勤務日期」，沒有才看檔名；同一天有兩個檔案取最後修改的。資料夾沒有那天的檔案才用編組表。
  *
@@ -42,7 +44,7 @@
  */
 const prop_ = k => { const v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('尚未設定 ' + k); return v; };
 const TAB = ym => '勤務表（' + ym + '）';
-const SCRIPT_VERSION = '6.4';
+const SCRIPT_VERSION = '6.5';
 const CACHE_SECONDS = 600; // 10 分鐘內重複讀取用快取
 
 function doGet(e) {
@@ -185,7 +187,7 @@ function names_(s, into) {
   while ((m = re.exec(String(s || '')))) into[Number(m[1])] = m[2];
 }
 
-/** 讀當天的「YYYMMDD_中山分隊勤務分配表.xlsx」（民國年），回傳附記、備註、名冊、檔案連結 */
+/** 讀當天的勤務分配表 xlsx（先用資料夾比對記下的檔案，沒有再用檔名找），回傳附記、備註、名冊、檔案連結 */
 function getDaily_(day) {
   const cache = CacheService.getScriptCache();
   const hit = cache.get('d1:' + day);
@@ -194,12 +196,13 @@ function getDaily_(day) {
   const dp = PropertiesService.getScriptProperties().getProperty('day:' + day);
   if (dp) { try { file = DriveApp.getFileById(JSON.parse(dp).f); } catch (e) { file = null; } }
   if (!file) {
-    const roc = String(Number(day.slice(0, 4)) - 1911) + day.slice(5, 7) + day.slice(8, 10);
+    // 檔名每月的排班幹部寫法不同：「1160109_…」（民國）或「[20270109] …」（西元），兩種都找
+    const roc = String(Number(day.slice(0, 4)) - 1911) + day.slice(5, 7) + day.slice(8, 10), ad = day.replace(/-/g, '');
     folderIds_().forEach(id => {
-      const it = DriveApp.getFolderById(id).searchFiles("title contains '" + roc + "' and trashed = false");
+      const it = DriveApp.getFolderById(id).searchFiles("(title contains '" + roc + "' or title contains '" + ad + "') and trashed = false");
       while (it.hasNext()) {
         const f = it.next();
-        if (f.getName().indexOf(roc) === 0 && /\.xlsx$/i.test(f.getName()) && (!file || f.getLastUpdated() > file.getLastUpdated())) file = f;
+        if (dateFromName_(f.getName()) === day && /\.xlsx$/i.test(f.getName()) && (!file || f.getLastUpdated() > file.getLastUpdated())) file = f;
       }
     });
   }
@@ -285,8 +288,8 @@ const folderIds_ = () => String(PropertiesService.getScriptProperties().getPrope
 const daysIn_ = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
 const nextYm_ = ym => { let y = +ym.slice(0, 4), m = +ym.slice(5, 7) + 1; if (m > 12) { m = 1; y++; } return y + '-' + ('0' + m).slice(-2); };
 const endOfNextMonth_ = d => { const ym = nextYm_(d.slice(0, 7)); return ym + '-' + ('0' + daysIn_(ym)).slice(-2); };
-/** 15 號起到月底，下個月的輪休表還在預排 */
-const isPre_ = (d, today) => +today.slice(8, 10) >= 15 && d.slice(0, 7) === nextYm_(today.slice(0, 7));
+/** 下個月的輪休表還在預排（1～14 號是小隊長的底稿，15 號起隊員自己排，月底封關），整個月都算 */
+const isPre_ = (d, today) => d.slice(0, 7) === nextYm_(today.slice(0, 7));
 
 /** 「21,27」「03,12,16,\n25」「21 林華聖」→ [21, 27]… */
 function numList_(s) {
@@ -355,16 +358,36 @@ function codeAt_(lv, no, i) {
   return lv.m[no] ? lv.m[no][i] || '' : '';
 }
 
+/**
+ * 找這個月份所屬年度的輪休表：LEAVE_SHEET_ID 可以放好幾份（逗號分開），依檔名的民國年（例：116年）選。
+ * 檔名沒有民國年的，只在找不到對應年度時才用（只放一份時和以前一樣）。檔名年份快取 6 小時。
+ */
+function leaveBook_(ym) {
+  const ids = String(PropertiesService.getScriptProperties().getProperty('LEAVE_SHEET_ID') || '').split(/[\s,，]+/).filter(Boolean);
+  const cache = CacheService.getScriptCache(), want = +ym.slice(0, 4) - 1911;
+  let spare = null;
+  for (let i = 0; i < ids.length; i++) {
+    const ck = 'lvy:' + ids[i];
+    let yr = cache.get(ck), ss = null;
+    if (yr === null) {
+      try { ss = SpreadsheetApp.openById(ids[i]); } catch (e) { Logger.log('有一份輪休表打不開：' + e); continue; }
+      yr = (ss.getName().match(/(\d{3})\s*年/) || [])[1] || '';
+      cache.put(ck, yr, 21600);
+    }
+    if (yr && +yr === want) return ss || SpreadsheetApp.openById(ids[i]);
+    if (!yr && !spare) spare = ids[i];
+  }
+  return spare ? SpreadsheetApp.openById(spare) : null;
+}
+
 /** 讀輪休表的「N月」分頁（快取 10 分鐘；fresh 時重讀）。檔名的民國年要對得上 */
 function readLeave_(ym, fresh) {
   const cache = CacheService.getScriptCache(), key = 'lv1:' + ym;
   if (!fresh) { const hit = cache.get(key); if (hit) return JSON.parse(hit); }
-  const id = PropertiesService.getScriptProperties().getProperty('LEAVE_SHEET_ID');
   let out = { n: 0, m: {}, s: [], e: [] };
-  if (id && ym >= newFrom_().slice(0, 7)) {
-    const ss = SpreadsheetApp.openById(id);
-    const yr = (ss.getName().match(/(\d{3})\s*年/) || [])[1];
-    const sh = (!yr || +yr === +ym.slice(0, 4) - 1911) ? ss.getSheetByName(Number(ym.slice(5, 7)) + '月') : null;
+  const ss = ym >= newFrom_().slice(0, 7) ? leaveBook_(ym) : null;
+  if (ss) {
+    const sh = ss.getSheetByName(Number(ym.slice(5, 7)) + '月');
     if (sh) {
       const rows = sh.getLastRow(), cols = Math.min(sh.getLastColumn(), 40);
       if (rows && cols) out = parseLeave_(sh.getRange(1, 1, rows, cols).getDisplayValues());
